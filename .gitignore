@@ -29,3 +29,9 @@ Debug/LawnProject.exe
 /Release/
 /SexyAppFramework/Release
 /PopcapTools/projects.txt
+
+# Game assets and build output (not ours to publish)
+/res/
+/dist/
+/build*/
+/userdata/
