@@ -1,8 +1,8 @@
 #include "Trail.h"
-#include <assert.h>
+#include <stddef.h>
 #include "TodDebug.h"
 #include "Definition.h"
-#include "../ImageLib/zlib/zlib.h"
+#include <zlib.h>
 #include "../PakLib/PakInterface.h"
 #include "../SexyAppFramework/PerfTimer.h"
 #include "../SexyAppFramework/XMLParser.h"
@@ -11,18 +11,18 @@ DefSymbol gTrailFlagDefSymbols[] = {  //0x69E150
     { 0, "Loops" },                 { -1, nullptr }
 };
 DefField gTrailDefFields[] = {  //0x69E160
-    { "Image",              0x0,        DefFieldType::DT_IMAGE,         nullptr },
-    { "MaxPoints",          0x4,        DefFieldType::DT_INT,           nullptr },
-    { "MinPointDistance",   0x8,        DefFieldType::DT_FLOAT,         nullptr },
-    { "TrailFlags",         0xC,        DefFieldType::DT_FLAGS,         gTrailFlagDefSymbols },
-    { "WidthOverLength",    0x18,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "WidthOverTime",      0x20,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "AlphaOverLength",    0x28,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "AlphaOverTime",      0x30,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "TrailDuration",      0x10,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "",                   0x0,        DefFieldType::DT_INVALID,       nullptr }
+    { "Image",              0x0,        offsetof(TrailDefinition, mImage),                       DefFieldType::DT_IMAGE,         nullptr },
+    { "MaxPoints",          0x4,        offsetof(TrailDefinition, mMaxPoints),                   DefFieldType::DT_INT,           nullptr },
+    { "MinPointDistance",   0x8,        offsetof(TrailDefinition, mMinPointDistance),            DefFieldType::DT_FLOAT,         nullptr },
+    { "TrailFlags",         0xC,        offsetof(TrailDefinition, mTrailFlags),                  DefFieldType::DT_FLAGS,         gTrailFlagDefSymbols },
+    { "WidthOverLength",    0x18,       offsetof(TrailDefinition, mWidthOverLength),             DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "WidthOverTime",      0x20,       offsetof(TrailDefinition, mWidthOverTime),               DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "AlphaOverLength",    0x28,       offsetof(TrailDefinition, mAlphaOverLength),             DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "AlphaOverTime",      0x30,       offsetof(TrailDefinition, mAlphaOverTime),               DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "TrailDuration",      0x10,       offsetof(TrailDefinition, mTrailDuration),               DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "",                   0x0,        0, DefFieldType::DT_INVALID,       nullptr }
 };
-DefMap gTrailDefMap = { gTrailDefFields, sizeof(TrailDefinition), TrailDefinitionConstructor };  //0x69D98C
+DefMap gTrailDefMap = { gTrailDefFields, 0x38, sizeof(TrailDefinition), TrailDefinitionConstructor };  //0x69D98C
 
 DefSymbol gParticleFlagSymbols[] = {  //0x69E290
     {  0, "RandomLaunchSpin" },     {  1, "AlignLaunchSpin" },  {  2, "AlignToPixel" },     {  4, "ParticleLoops" },    {  3, "SystemLoops" },
@@ -40,102 +40,102 @@ DefSymbol gParticleTypeSymbols[] = {  //0x69E200
 };
 
 DefField gParticleFieldDefFields[] = {  //0x69E2F8
-    { "FieldType",          0x0,        DefFieldType::DT_ENUM,          gParticleTypeSymbols },
-    { "x",                  0x4,        DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "y",                  0xC,        DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "",                   0x0,        DefFieldType::DT_INVALID,       nullptr },
+    { "FieldType",          0x0,        offsetof(ParticleField, mFieldType),                     DefFieldType::DT_ENUM,          gParticleTypeSymbols },
+    { "x",                  0x4,        offsetof(ParticleField, mX),                             DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "y",                  0xC,        offsetof(ParticleField, mY),                             DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "",                   0x0,        0, DefFieldType::DT_INVALID,       nullptr },
 };
-DefMap gParticleFieldDefMap = { gParticleFieldDefFields, sizeof(ParticleField), ParticleFieldConstructor };  //0x69E338
+DefMap gParticleFieldDefMap = { gParticleFieldDefFields, 0x14, sizeof(ParticleField), ParticleFieldConstructor };  //0x69E338
 
 DefField gEmitterDefFields[] = {  //0x69E350
-    { "Image",              0x0,        DefFieldType::DT_IMAGE,         nullptr },
-    { "ImageRow",           0x8,        DefFieldType::DT_INT,           nullptr },
-    { "ImageCol",           0x4,        DefFieldType::DT_INT,           nullptr },
-    { "ImageFrames",        0xC,        DefFieldType::DT_INT,           nullptr },
-    { "Animated",           0x10,       DefFieldType::DT_INT,           nullptr },
-    { "ParticleFlags",      0x14,       DefFieldType::DT_FLAGS,         gParticleFlagSymbols },
-    { "EmitterType",        0x18,       DefFieldType::DT_ENUM,          gEmitterTypeSymbols },
-    { "Name",               0x1C,       DefFieldType::DT_STRING,        nullptr },
-    { "SystemDuration",     0x24,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "OnDuration",         0x20,       DefFieldType::DT_STRING,        nullptr },
-    { "CrossFadeDuration",  0x2C,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "SpawnRate",          0x34,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "SpawnMinActive",     0x3C,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "SpawnMaxActive",     0x44,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "SpawnMaxLaunched",   0x4C,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "EmitterRadius",      0x54,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "EmitterOffsetX",     0x5C,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "EmitterOffsetY",     0x64,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "EmitterBoxX",        0x6C,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "EmitterBoxY",        0x74,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "EmitterPath",        0x8C,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "EmitterSkewX",       0x7C,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "EmitterSkewY",       0x84,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "ParticleDuration",   0x94,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "SystemRed",          0xAC,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "SystemGreen",        0xB4,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "SystemBlue",         0xBC,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "SystemAlpha",        0xC4,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "SystemBrightness",   0xCC,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "LaunchSpeed",        0x9C,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "LaunchAngle",        0xA4,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "Field",              0xD4,       DefFieldType::DT_ARRAY,         &gParticleFieldDefMap },
-    { "SystemField",        0xDC,       DefFieldType::DT_ARRAY,         &gParticleFieldDefMap },
-    { "ParticleRed",        0xE4,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "ParticleGreen",      0xEC,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "ParticleBlue",       0xF4,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "ParticleAlpha",      0xFC,       DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "ParticleBrightness", 0x104,      DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "ParticleSpinAngle",  0x10C,      DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "ParticleSpinSpeed",  0x114,      DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "ParticleScale",      0x11C,      DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "ParticleStretch",    0x124,      DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "CollisionReflect",   0x12C,      DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "CollisionSpin",      0x134,      DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "ClipTop",            0x13C,      DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "ClipBottom",         0x144,      DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "ClipLeft",           0x14C,      DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "ClipRight",          0x154,      DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "AnimationRate",      0x15C,      DefFieldType::DT_TRACK_FLOAT,   nullptr },
-    { "",                   0x0,        DefFieldType::DT_INVALID,       nullptr },
+    { "Image",              0x0,        offsetof(TodEmitterDefinition, mImage),                  DefFieldType::DT_IMAGE,         nullptr },
+    { "ImageRow",           0x8,        offsetof(TodEmitterDefinition, mImageRow),               DefFieldType::DT_INT,           nullptr },
+    { "ImageCol",           0x4,        offsetof(TodEmitterDefinition, mImageCol),               DefFieldType::DT_INT,           nullptr },
+    { "ImageFrames",        0xC,        offsetof(TodEmitterDefinition, mImageFrames),            DefFieldType::DT_INT,           nullptr },
+    { "Animated",           0x10,       offsetof(TodEmitterDefinition, mAnimated),               DefFieldType::DT_INT,           nullptr },
+    { "ParticleFlags",      0x14,       offsetof(TodEmitterDefinition, mParticleFlags),          DefFieldType::DT_FLAGS,         gParticleFlagSymbols },
+    { "EmitterType",        0x18,       offsetof(TodEmitterDefinition, mEmitterType),            DefFieldType::DT_ENUM,          gEmitterTypeSymbols },
+    { "Name",               0x1C,       offsetof(TodEmitterDefinition, mName),                   DefFieldType::DT_STRING,        nullptr },
+    { "SystemDuration",     0x24,       offsetof(TodEmitterDefinition, mSystemDuration),         DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "OnDuration",         0x20,       offsetof(TodEmitterDefinition, mOnDuration),             DefFieldType::DT_STRING,        nullptr },
+    { "CrossFadeDuration",  0x2C,       offsetof(TodEmitterDefinition, mCrossFadeDuration),      DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "SpawnRate",          0x34,       offsetof(TodEmitterDefinition, mSpawnRate),              DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "SpawnMinActive",     0x3C,       offsetof(TodEmitterDefinition, mSpawnMinActive),         DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "SpawnMaxActive",     0x44,       offsetof(TodEmitterDefinition, mSpawnMaxActive),         DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "SpawnMaxLaunched",   0x4C,       offsetof(TodEmitterDefinition, mSpawnMaxLaunched),       DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "EmitterRadius",      0x54,       offsetof(TodEmitterDefinition, mEmitterRadius),          DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "EmitterOffsetX",     0x5C,       offsetof(TodEmitterDefinition, mEmitterOffsetX),         DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "EmitterOffsetY",     0x64,       offsetof(TodEmitterDefinition, mEmitterOffsetY),         DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "EmitterBoxX",        0x6C,       offsetof(TodEmitterDefinition, mEmitterBoxX),            DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "EmitterBoxY",        0x74,       offsetof(TodEmitterDefinition, mEmitterBoxY),            DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "EmitterPath",        0x8C,       offsetof(TodEmitterDefinition, mEmitterPath),            DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "EmitterSkewX",       0x7C,       offsetof(TodEmitterDefinition, mEmitterSkewX),           DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "EmitterSkewY",       0x84,       offsetof(TodEmitterDefinition, mEmitterSkewY),           DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "ParticleDuration",   0x94,       offsetof(TodEmitterDefinition, mParticleDuration),       DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "SystemRed",          0xAC,       offsetof(TodEmitterDefinition, mSystemRed),              DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "SystemGreen",        0xB4,       offsetof(TodEmitterDefinition, mSystemGreen),            DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "SystemBlue",         0xBC,       offsetof(TodEmitterDefinition, mSystemBlue),             DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "SystemAlpha",        0xC4,       offsetof(TodEmitterDefinition, mSystemAlpha),            DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "SystemBrightness",   0xCC,       offsetof(TodEmitterDefinition, mSystemBrightness),       DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "LaunchSpeed",        0x9C,       offsetof(TodEmitterDefinition, mLaunchSpeed),            DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "LaunchAngle",        0xA4,       offsetof(TodEmitterDefinition, mLaunchAngle),            DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "Field",              0xD4,       offsetof(TodEmitterDefinition, mParticleFields),         DefFieldType::DT_ARRAY,         &gParticleFieldDefMap },
+    { "SystemField",        0xDC,       offsetof(TodEmitterDefinition, mSystemFields),           DefFieldType::DT_ARRAY,         &gParticleFieldDefMap },
+    { "ParticleRed",        0xE4,       offsetof(TodEmitterDefinition, mParticleRed),            DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "ParticleGreen",      0xEC,       offsetof(TodEmitterDefinition, mParticleGreen),          DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "ParticleBlue",       0xF4,       offsetof(TodEmitterDefinition, mParticleBlue),           DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "ParticleAlpha",      0xFC,       offsetof(TodEmitterDefinition, mParticleAlpha),          DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "ParticleBrightness", 0x104,      offsetof(TodEmitterDefinition, mParticleBrightness),     DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "ParticleSpinAngle",  0x10C,      offsetof(TodEmitterDefinition, mParticleSpinAngle),      DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "ParticleSpinSpeed",  0x114,      offsetof(TodEmitterDefinition, mParticleSpinSpeed),      DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "ParticleScale",      0x11C,      offsetof(TodEmitterDefinition, mParticleScale),          DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "ParticleStretch",    0x124,      offsetof(TodEmitterDefinition, mParticleStretch),        DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "CollisionReflect",   0x12C,      offsetof(TodEmitterDefinition, mCollisionReflect),       DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "CollisionSpin",      0x134,      offsetof(TodEmitterDefinition, mCollisionSpin),          DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "ClipTop",            0x13C,      offsetof(TodEmitterDefinition, mClipTop),                DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "ClipBottom",         0x144,      offsetof(TodEmitterDefinition, mClipBottom),             DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "ClipLeft",           0x14C,      offsetof(TodEmitterDefinition, mClipLeft),               DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "ClipRight",          0x154,      offsetof(TodEmitterDefinition, mClipRight),              DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "AnimationRate",      0x15C,      offsetof(TodEmitterDefinition, mAnimationRate),          DefFieldType::DT_TRACK_FLOAT,   nullptr },
+    { "",                   0x0,        0, DefFieldType::DT_INVALID,       nullptr },
 };
-DefMap gEmitterDefMap = { gEmitterDefFields, sizeof(TodEmitterDefinition), TodEmitterDefinitionConstructor };  //0x69E344
+DefMap gEmitterDefMap = { gEmitterDefFields, 0x164, sizeof(TodEmitterDefinition), TodEmitterDefinitionConstructor };  //0x69E344
 
 DefField gParticleDefFields[] = {  //0x69E670
-    { "Emitter",            0x0,        DefFieldType::DT_ARRAY,         &gEmitterDefMap },
-    { "",                   0x0,        DefFieldType::DT_INVALID,       nullptr }
+    { "Emitter",            0x0,        offsetof(TodParticleDefinition, mEmitterDefs),           DefFieldType::DT_ARRAY,         &gEmitterDefMap },
+    { "",                   0x0,        0, DefFieldType::DT_INVALID,       nullptr }
 };
-DefMap gParticleDefMap = { gParticleDefFields, sizeof(TodParticleDefinition), TodParticleDefinitionConstructor };  //0x69E690
+DefMap gParticleDefMap = { gParticleDefFields, 0x8, sizeof(TodParticleDefinition), TodParticleDefinitionConstructor };  //0x69E690
 
 DefField gReanimatorTransformDefFields[] = {  //0x69F088
-    { "x",                  0x0,        DefFieldType::DT_FLOAT,         nullptr },
-    { "y",                  0x4,        DefFieldType::DT_FLOAT,         nullptr },
-    { "kx",                 0x8,        DefFieldType::DT_FLOAT,         nullptr },
-    { "kx",                 0xC,        DefFieldType::DT_FLOAT,         nullptr },
-    { "sx",                 0x10,       DefFieldType::DT_FLOAT,         nullptr },
-    { "sx",                 0x14,       DefFieldType::DT_FLOAT,         nullptr },
-    { "f",                  0x18,       DefFieldType::DT_FLOAT,         nullptr },
-    { "a",                  0x1C,       DefFieldType::DT_FLOAT,         nullptr },
-    { "i",                  0x20,       DefFieldType::DT_IMAGE,         nullptr },
-    { "font",               0x24,       DefFieldType::DT_FONT,          nullptr },
-    { "text",               0x28,       DefFieldType::DT_STRING,        nullptr },
-    { "",                   0x0,        DefFieldType::DT_INVALID,       nullptr }
+    { "x",                  0x0,        offsetof(ReanimatorTransform, mTransX),                  DefFieldType::DT_FLOAT,         nullptr },
+    { "y",                  0x4,        offsetof(ReanimatorTransform, mTransY),                  DefFieldType::DT_FLOAT,         nullptr },
+    { "kx",                 0x8,        offsetof(ReanimatorTransform, mSkewX),                   DefFieldType::DT_FLOAT,         nullptr },
+    { "kx",                 0xC,        offsetof(ReanimatorTransform, mSkewY),                   DefFieldType::DT_FLOAT,         nullptr },
+    { "sx",                 0x10,       offsetof(ReanimatorTransform, mScaleX),                  DefFieldType::DT_FLOAT,         nullptr },
+    { "sx",                 0x14,       offsetof(ReanimatorTransform, mScaleY),                  DefFieldType::DT_FLOAT,         nullptr },
+    { "f",                  0x18,       offsetof(ReanimatorTransform, mFrame),                   DefFieldType::DT_FLOAT,         nullptr },
+    { "a",                  0x1C,       offsetof(ReanimatorTransform, mAlpha),                   DefFieldType::DT_FLOAT,         nullptr },
+    { "i",                  0x20,       offsetof(ReanimatorTransform, mImage),                   DefFieldType::DT_IMAGE,         nullptr },
+    { "font",               0x24,       offsetof(ReanimatorTransform, mFont),                    DefFieldType::DT_FONT,          nullptr },
+    { "text",               0x28,       offsetof(ReanimatorTransform, mText),                    DefFieldType::DT_STRING,        nullptr },
+    { "",                   0x0,        0, DefFieldType::DT_INVALID,       nullptr }
 };
-DefMap gReanimatorTransformDefMap = { gReanimatorTransformDefFields, sizeof(ReanimatorTransform), };  //0x69F07C
+DefMap gReanimatorTransformDefMap = { gReanimatorTransformDefFields, 0x2C, sizeof(ReanimatorTransform), nullptr };  //0x69F07C
 
 DefField gReanimatorTrackDefFields[] = {  //0x69F148
-    { "name",               0x0,        DefFieldType::DT_STRING,        nullptr },
-    { "t",                  0x4,        DefFieldType::DT_ARRAY,         &gReanimatorTransformDefMap },
-    { "",                   0x0,        DefFieldType::DT_INVALID,       nullptr }
+    { "name",               0x0,        offsetof(ReanimatorTrack, mName),                        DefFieldType::DT_STRING,        nullptr },
+    { "t",                  0x4,        offsetof(ReanimatorTrack, mTransforms),                  DefFieldType::DT_ARRAY,         &gReanimatorTransformDefMap },
+    { "",                   0x0,        0, DefFieldType::DT_INVALID,       nullptr }
 };
-DefMap gReanimatorTrackDefMap = { gReanimatorTrackDefFields, sizeof(ReanimatorTrack), ReanimatorTrackConstructor };  //0x69F178
+DefMap gReanimatorTrackDefMap = { gReanimatorTrackDefFields, 0xC, sizeof(ReanimatorTrack), ReanimatorTrackConstructor };  //0x69F178
 
 DefField gReanimatorDefFields[] = {
-    { "track",              0x0,        DefFieldType::DT_ARRAY,         &gReanimatorTrackDefMap },
-    { "fps",                0x8,        DefFieldType::DT_FLOAT,         nullptr },
-    { "",                   0x0,        DefFieldType::DT_INVALID,       nullptr }
+    { "track",              0x0,        offsetof(ReanimatorDefinition, mTracks),                 DefFieldType::DT_ARRAY,         &gReanimatorTrackDefMap },
+    { "fps",                0x8,        offsetof(ReanimatorDefinition, mFPS),                    DefFieldType::DT_FLOAT,         nullptr },
+    { "",                   0x0,        0, DefFieldType::DT_INVALID,       nullptr }
 };  //0x69F184
-DefMap gReanimatorDefMap = { gReanimatorDefFields, sizeof(ReanimatorDefinition), ReanimatorDefinitionConstructor };  //0x69F1B4
+DefMap gReanimatorDefMap = { gReanimatorDefFields, 0x10, sizeof(ReanimatorDefinition), ReanimatorDefinitionConstructor };  //0x69F1B4
 
 static DefLoadResPath gDefLoadResPaths[4] = { {"IMAGE_", ""}, {"IMAGE_", "particles\\"}, {"IMAGE_REANIM_", "reanim\\"}, {"IMAGE_REANIM_", "images\\"} };  //0x6A1A48
 
@@ -301,101 +301,133 @@ bool DefinitionLoadXML(const SexyString& theFileName, DefMap* theDefMap, void* t
     return DefinitionCompileAndLoad(theFileName, theDefMap, theDefinition);
 }
 
-void SMemR(void*& _Src, void* _Dst, size_t _Size)
+// Everything in a compiled file is stored the way a 32-bit build has it in memory
+static void ReadMem(const uchar*& theReadPtr, void* theDest, size_t theSize)
 {
-    memcpy(_Dst, _Src, _Size);
-    _Src = (void*)((unsigned int)_Src + _Size);
+    memcpy(theDest, theReadPtr, theSize);
+    theReadPtr += theSize;
 }
+
+// Copies the plain values of a definition. Whatever is a pointer follows later in the file, see DefMapReadFromCache
+static void DefMapReadValues(const uchar* theSource, DefMap* theDefMap, void* theDefinition)
+{
+    if (theDefMap->mConstructorFunc)
+        theDefMap->mConstructorFunc(theDefinition);
+
+    for (DefField* aField = theDefMap->mMapFields; *aField->mFieldName != ' '; aField++)
+    {
+        const uchar* aSource = theSource + aField->mFieldOffset;
+        uchar* aDest = (uchar*)theDefinition + aField->mMemoryOffset;
+        switch (aField->mFieldType)
+        {
+        case DefFieldType::DT_INT:
+        case DefFieldType::DT_FLOAT:
+        case DefFieldType::DT_ENUM:
+        case DefFieldType::DT_FLAGS:
+            memcpy(aDest, aSource, 4);
+            break;
+        case DefFieldType::DT_VECTOR2:
+            memcpy(aDest, aSource, 8);
+            break;
+        case DefFieldType::DT_ARRAY:
+            memcpy(&((DefinitionArrayDef*)aDest)->mArrayCount, aSource + 4, 4);
+            break;
+        default:
+            break;
+        }
+    }
+}
+
 //0x444020
-bool DefReadFromCacheArray(void*& theReadPtr, DefinitionArrayDef* theArray, DefMap* theDefMap)
+bool DefReadFromCacheArray(const uchar*& theReadPtr, DefinitionArrayDef* theArray, DefMap* theDefMap)
 {
     int aDefSize;
-    SMemR(theReadPtr, &aDefSize, sizeof(int));  // 先读取一个整数表示 theDefMap 描述的定义结构类的大小
-    if (aDefSize != theDefMap->mDefSize)  // 比较其与当前给出的定义结构图声明的大小是否一致
+    ReadMem(theReadPtr, &aDefSize, sizeof(int));
+    if (aDefSize != theDefMap->mDefSize)
     {
         TodTrace("cache has old def: array size");
         return false;
     }
-    if (theArray->mArrayCount == 0)  // 如果类中没有实例，则无需读取
+    if (theArray->mArrayCount == 0)
         return true;
 
-    int aArraySize = aDefSize * theArray->mArrayCount;
-    void* pData = DefinitionAlloc(aArraySize);  // 申请内存并初始化填充为 0
-    theArray->mArrayData = pData;
-    SMemR(theReadPtr, pData, aArraySize);  // 仍然是粗略读取全部数据，然后再根据 theDefMap 的结构字段数组修复指针
+    uchar* aData = (uchar*)DefinitionAlloc(theDefMap->mMemorySize * theArray->mArrayCount);
+    theArray->mArrayData = aData;
     for (int i = 0; i < theArray->mArrayCount; i++)
-        if (!DefMapReadFromCache(theReadPtr, theDefMap, (void*)((int)pData + theDefMap->mDefSize * i)))  // 最后一个参数表示 pData[i]
+        DefMapReadValues(theReadPtr + aDefSize * i, theDefMap, aData + theDefMap->mMemorySize * i);
+    theReadPtr += aDefSize * theArray->mArrayCount;
+
+    for (int i = 0; i < theArray->mArrayCount; i++)
+        if (!DefMapReadFromCache(theReadPtr, theDefMap, aData + theDefMap->mMemorySize * i))
             return false;
     return true;
 }
 
 //0x4440B0
-bool DefReadFromCacheFloatTrack(void*& theReadPtr, FloatParameterTrack* theTrack)
+bool DefReadFromCacheFloatTrack(const uchar*& theReadPtr, FloatParameterTrack* theTrack)
 {
     int& aCountNodes = theTrack->mCountNodes;
-    SMemR(theReadPtr, &aCountNodes, sizeof(int));
+    ReadMem(theReadPtr, &aCountNodes, sizeof(int));
     if (aCountNodes > 0)
     {
         int aSize = aCountNodes * sizeof(FloatParameterTrackNode);
         FloatParameterTrackNode* aPtr = (FloatParameterTrackNode*)DefinitionAlloc(aSize);
         theTrack->mNodes = aPtr;
-        SMemR(theReadPtr, aPtr, aSize);
+        ReadMem(theReadPtr, aPtr, aSize);
     }
     return true;
 }
 
 //0x444110
-bool DefReadFromCacheString(void*& theReadPtr, char** theString)
+bool DefReadFromCacheString(const uchar*& theReadPtr, char** theString)
 {
     int aLen;
-    SMemR(theReadPtr, &aLen, sizeof(int));
+    ReadMem(theReadPtr, &aLen, sizeof(int));
     TOD_ASSERT(aLen >= 0 && aLen <= 100000);
     if (aLen == 0)
-        *theString = "";
+        *theString = (char*)"";
     else
     {
         char* aPtr = (char*)DefinitionAlloc(aLen + 1);
         *theString = aPtr;
-        SMemR(theReadPtr, aPtr, aLen);
+        ReadMem(theReadPtr, aPtr, aLen);
         aPtr[aLen] = '\0';
     }
     return true;
 }
 
 //0x444180
-bool DefReadFromCacheImage(void*& theReadPtr, Image** theImage)
+bool DefReadFromCacheImage(const uchar*& theReadPtr, Image** theImage)
 {
     int aLen;
-    SMemR(theReadPtr, &aLen, sizeof(int));  // 读取贴图标签字符数组的长度
-    char* aImageName = (char*)_alloca(aLen + 1);  // 在栈上分配贴图标签字符数组的内存空间
-    SMemR(theReadPtr, aImageName, aLen);  // 读取贴图标签字符数组
-    aImageName[aLen] = '\0';
+    ReadMem(theReadPtr, &aLen, sizeof(int));  // 读取贴图标签字符数组的长度
+    std::string aImageName((const char*)theReadPtr, aLen);
+    theReadPtr += aLen;
 
     *theImage = nullptr;
-    return aImageName[0] == '\0' || DefinitionLoadImage(theImage, aImageName);
+    return aImageName.empty() || DefinitionLoadImage(theImage, aImageName);
 }
 
 //0x444220
-bool DefReadFromCacheFont(void*& theReadPtr, Font** theFont)
+bool DefReadFromCacheFont(const uchar*& theReadPtr, Font** theFont)
 {
     int aLen;
-    SMemR(theReadPtr, &aLen, sizeof(int));  // 读取字体标签字符数组的长度
-    char* aFontName = (char*)_alloca(aLen + 1);  // 在栈上分配字体标签字符数组的内存空间
-    SMemR(theReadPtr, aFontName, aLen);  // 读取字体标签字符数组
-    aFontName[aLen] = '\0';
+    ReadMem(theReadPtr, &aLen, sizeof(int));  // 读取字体标签字符数组的长度
+    std::string aFontName((const char*)theReadPtr, aLen);
+    theReadPtr += aLen;
 
     *theFont = nullptr;
-    return aFontName[0] == '\0' || DefinitionLoadFont(theFont, aFontName);
+    return aFontName.empty() || DefinitionLoadFont(theFont, aFontName);
 }
 
 //0x4442C0
-bool DefMapReadFromCache(void*& theReadPtr, DefMap* theDefMap, void* theDefinition)
+bool DefMapReadFromCache(const uchar*& theReadPtr, DefMap* theDefMap, void* theDefinition)
 {
     // 分别确认每一个成员变量，并修复其中的指针类型和标志类型的变量
     for (DefField* aField = theDefMap->mMapFields; *aField->mFieldName != '\0'; aField++)
     {
         bool aSucceed = true;
-        void* aDest = (void*)((int)theDefinition + aField->mFieldOffset);  // 指向该成员变量的指针
+        void* aDest = (uchar*)theDefinition + aField->mMemoryOffset;  // 指向该成员变量的指针
         switch (aField->mFieldType)
         {
         case DefFieldType::DT_STRING:
@@ -412,6 +444,8 @@ bool DefMapReadFromCache(void*& theReadPtr, DefMap* theDefMap, void* theDefiniti
             break;
         case DefFieldType::DT_TRACK_FLOAT:
             aSucceed = DefReadFromCacheFloatTrack(theReadPtr, (FloatParameterTrack*)aDest);
+            break;
+        default:
             break;
         }
 
@@ -455,6 +489,8 @@ uint DefinitionCalcHashDefMap(int aSchemaHash, DefMap* theDefMap, TodList<DefMap
         case DefFieldType::DT_ARRAY:
             aSchemaHash = DefinitionCalcHashDefMap(aSchemaHash, (DefMap*)aField->mExtraData, theProgressMaps);
             break;
+        default:
+            break;
         }
     }
     return aSchemaHash;
@@ -464,7 +500,7 @@ uint DefinitionCalcHashDefMap(int aSchemaHash, DefMap* theDefMap, TodList<DefMap
 uint DefinitionCalcHash(DefMap* theDefMap)
 {
     TodList<DefMap*> aProgressMaps;
-    uint aResult = DefinitionCalcHashDefMap(crc32(0L, (Bytef*)Z_NULL, NULL) + 1, theDefMap, aProgressMaps);
+    uint aResult = DefinitionCalcHashDefMap(crc32(0L, Z_NULL, 0) + 1, theDefMap, aProgressMaps);
     aProgressMaps.RemoveAll();
     return aResult;
 }
@@ -472,11 +508,10 @@ uint DefinitionCalcHash(DefMap* theDefMap)
 //0x444500 : UnCompress(&theUncompressedSize, theCompressedBufferSize, esi = *theCompressedBuffer)
 void* DefinitionUncompressCompiledBuffer(void* theCompressedBuffer, size_t theCompressedBufferSize, size_t& theUncompressedSize, const SexyString& theCompiledFilePath)
 {
-    auto sz=theCompressedBufferSize;
     // theCompressedBuffer 的前两个四字节存有特殊数据，此处检测其长度是否足够 8 字节（即 2 个四字节）
     if (theCompressedBufferSize < 8)
     {
-        TodTrace("Compile def too small", theCompiledFilePath.c_str());
+        TodTrace("Compile def too small: %s\n", theCompiledFilePath.c_str());
         return nullptr;
     }
     // 将 theCompressedBuffer 的前两个四字节视为一个 CompressedDefinitionHeader
@@ -487,12 +522,16 @@ void* DefinitionUncompressCompiledBuffer(void* theCompressedBuffer, size_t theCo
         return nullptr;
     }
     Bytef* aUncompressedBuffer = (Bytef*)DefinitionAlloc(aHeader->mUncompressedSize);
-    theCompressedBufferSize=aHeader->mUncompressedSize; //my addition
-    Bytef* aSrc = (Bytef*)((int)theCompressedBuffer + sizeof(CompressedDefinitionHeader));  // 实际解压数据从第 3 个四字节开始
-    int aResult = uncompress(aUncompressedBuffer, (uLongf*)&theCompressedBufferSize, aSrc, sz - sizeof(CompressedDefinitionHeader));
-    TOD_ASSERT(aResult == Z_OK);
-    TOD_ASSERT(theCompressedBufferSize == aHeader->mUncompressedSize);
-    theUncompressedSize = aHeader->mUncompressedSize;
+    uLongf aSize = aHeader->mUncompressedSize;
+    const Bytef* aSrc = (const Bytef*)theCompressedBuffer + sizeof(CompressedDefinitionHeader);
+    int aResult = uncompress(aUncompressedBuffer, &aSize, aSrc, theCompressedBufferSize - sizeof(CompressedDefinitionHeader));
+    if (aResult != Z_OK || aSize != aHeader->mUncompressedSize)
+    {
+        TodTrace("Compiled file is damaged: %s\n", theCompiledFilePath.c_str());
+        delete[] aUncompressedBuffer;
+        return nullptr;
+    }
+    theUncompressedSize = aSize;
     return aUncompressedBuffer;
 }
 
@@ -514,13 +553,13 @@ bool DefinitionReadCompiledFile(const SexyString& theCompiledFilePath, DefMap* t
         if (aReadCompressedFailed)  // Determine whether the reading is successful
         {
             TodTrace(_S("Failed to read compiled file: %s\n"), theCompiledFilePath.c_str());
-            delete[] aCompressedBuffer;
+            delete[] (uchar*)aCompressedBuffer;
         }
         else
         {
             size_t aUncompressedSize;
             void* aUncompressedBuffer = DefinitionUncompressCompiledBuffer(aCompressedBuffer, aCompressedSize, aUncompressedSize, theCompiledFilePath);
-            delete[] aCompressedBuffer;
+            delete[] (uchar*)aCompressedBuffer;
             if (aUncompressedBuffer)
             {
                 uint aDefHash = DefinitionCalcHash(theDefMap);  // Calculate the CRC check value, which will be used to detect the integrity of the data
@@ -529,29 +568,27 @@ bool DefinitionReadCompiledFile(const SexyString& theCompiledFilePath, DefMap* t
                 else
                 {
                     // A pointer to copy a copy of the decompressed data is used to move when reading, and the original pointer will be used to calculate the size of the read area and delete[] operations in the future.
-                    void* aBufferPtr = aUncompressedBuffer;
+                    const uchar* aBufferPtr = (const uchar*)aUncompressedBuffer;
                     uint aCashHash;
-                    SMemR(aBufferPtr, &aCashHash, sizeof(uint));  //Read the CRC check value of the record
+                    ReadMem(aBufferPtr, &aCashHash, sizeof(uint));  //Read the CRC check value of the record
                     if (aCashHash != aDefHash)  // Determine whether the check value is consistent, if it is inconsistent, the data is wrong
                         TodTrace(_S("Compiled file schema wrong: %s\n"), theCompiledFilePath.c_str());
                     else
                     {
                         // ☆ Officially started reading definition data ☆
-                        // Roughly read the definition data of the original type of theDefinition for the first time, and gulp all the recorded data into theDefinition.
-                        // At this time, all the data of theDefinition's original non-pointer type will be read correctly, but the variables of its pointer type will be read and assigned as wild pointers.
-                        // / The problem of these wild pointers will be fixed in DefMapReadFromCache() with the help of the corresponding DEFIELD's MEXTRDATA in the future
-                        SMemR(aBufferPtr, theDefinition, theDefMap->mDefSize);
-                        // Repair the wild pointer and flag data, and save the result of whether it is successful, and use it as the return value later
+                        // First the plain values, then everything that is behind a pointer
+                        DefMapReadValues(aBufferPtr, theDefMap, theDefinition);
+                        aBufferPtr += theDefMap->mDefSize;
                         bool aResult = DefMapReadFromCache(aBufferPtr, theDefMap, theDefinition);
-                        size_t aReadMemSize = (uint)aBufferPtr - (uint)aUncompressedBuffer;
-                        delete[] aUncompressedBuffer;
+                        size_t aReadMemSize = aBufferPtr - (const uchar*)aUncompressedBuffer;
+                        delete[] (uchar*)aUncompressedBuffer;
                         if (aResult && aReadMemSize != aUncompressedSize)
                             TodTrace(_S("Compiled file wrong size: %s\n"), theCompiledFilePath.c_str());
                         return aResult;
                     }
                 }
             }
-            delete[] aUncompressedBuffer;
+            delete[] (uchar*)aUncompressedBuffer;
         }
     }
     return false;
@@ -563,422 +600,15 @@ SexyString DefinitionGetCompiledFilePathFromXMLFilePath(const SexyString& theXML
     return _S("compiled\\") + theXMLFilePath + _S(".compiled");
 }
 
-bool IsFileInPakFile(const SexyString& theFilePath)
-{
-    PFILE* pFile = p_fopen(theFilePath.c_str(), _S("rb"));
-    bool aIsInPak = pFile && !pFile->mFP;  // 通过 mPakRecordMap.find 找到并打开的文件，其 mFP 为空指针（因为不是从实际文件中打开的）
-    if (pFile)
-    {
-        p_fclose(pFile);
-    }
-    return aIsInPak;
-}
-
-bool DefinitionIsCompiled(const SexyString& theXMLFilePath)
-{
-    SexyString aCompiledFilePath = DefinitionGetCompiledFilePathFromXMLFilePath(theXMLFilePath);
-    if (IsFileInPakFile(aCompiledFilePath))
-        return true;
-
-    _WIN32_FILE_ATTRIBUTE_DATA lpFileData;
-    _FILETIME aCompiledFileTime;
-    bool aSucceed = GetFileAttributesEx(aCompiledFilePath.c_str(), _GET_FILEEX_INFO_LEVELS::GetFileExInfoStandard, &lpFileData);
-    if (aSucceed)
-        aCompiledFileTime = lpFileData.ftLastWriteTime;
-    
-    if (!GetFileAttributesEx(theXMLFilePath.c_str(), _GET_FILEEX_INFO_LEVELS::GetFileExInfoStandard, &lpFileData))
-    {
-        TodTrace(_S("Can't file source file to compile '%s'"), theXMLFilePath);
-        return true;
-    }
-    else
-        return aSucceed && CompareFileTime(&aCompiledFileTime, &lpFileData.ftLastWriteTime) == 1;
-}
-
-void DefinitionFillWithDefaults(DefMap* theDefMap, void* theDefinition)
-{
-    memset(theDefinition, NULL, theDefMap->mDefSize);  // 将 theDefinition 初始化填充为 0
-    for (DefField* aField = theDefMap->mMapFields; *aField->mFieldName != '\0'; aField++)  // 遍历 theDefinition 的每一个成员变量
-        if (aField->mFieldType == DefFieldType::DT_STRING)
-            *(char**)((uint)theDefinition + aField->mFieldOffset) = "";  // 将所有 char* 类型的成员变量赋值为空字符数组的指针
-}
-
-void DefinitionXmlError(XMLParser* theXmlParser, const char* theFormat, ...)
-{
-    va_list argList;
-    va_start(argList, theFormat);
-    std::string aFormattedMessage = SexyStringToString(vformat(theFormat, argList));
-    va_end(argList);
-
-    int aLine = theXmlParser->GetCurrentLineNum();
-    std::string aFileName = theXmlParser->GetFileName();
-    TodTraceAndLog("%s(%d): XML Definition Error: %s\n", aFileName.c_str(), aLine, aFormattedMessage.c_str());
-}
-
-bool DefinitionReadXMLString(XMLParser* theXmlParser, SexyString& theValue)
-{
-    XMLElement aXMLElement;
-    if (!theXmlParser->NextElement(&aXMLElement))  // 读取下一个 XML 元素
-    {
-        DefinitionXmlError(theXmlParser, "Missing element value");
-        return false;
-    }
-    if (aXMLElement.mType == XMLElement::TYPE_END)  // 读取到结束标签则结束处理
-        return true;
-    else if (aXMLElement.mType != XMLElement::TYPE_ELEMENT)  // 除结束标签外，正常情况下，此处读取到的应是定义的正片内容
-    {
-        DefinitionXmlError(theXmlParser, "unknown element type");
-        return false;
-    }
-
-    theValue = aXMLElement.mValue;  // ☆ 赋值出参
-
-    if (!theXmlParser->NextElement(&aXMLElement))  // 继续读取下一个 XML 元素
-    {
-        DefinitionXmlError(theXmlParser, "Can't read element end");
-        return false;
-    }
-    if (aXMLElement.mType != XMLElement::TYPE_END)  // 正常情况下，此处读取到的应是结束标签
-    {
-        DefinitionXmlError(theXmlParser, "Missing element end");
-        return false;
-    }
-    return true;
-}
-
-bool DefSymbolValueFromString(DefSymbol* theSymbolMap, const char* theName, int* theResultValue)
-{
-    while (theSymbolMap->mSymbolName != nullptr)
-    {
-        if (stricmp(theName, theSymbolMap->mSymbolName) == 0)
-        {
-            *theResultValue = theSymbolMap->mSymbolValue;
-            return true;
-        }
-        theSymbolMap++;
-    }
-    return false;
-}
-
-bool DefinitionReadIntField(XMLParser* theXmlParser, int* theValue)
-{
-    SexyString aStringValue;
-    if (!DefinitionReadXMLString(theXmlParser, aStringValue))
-        return false;
-
-    if (sexysscanf(aStringValue.c_str(), _S("%d"), theValue) == 1)
-        return true;
-
-    DefinitionXmlError(theXmlParser, "Can't parse int value '%s'", aStringValue.c_str());
-    return false;
-}
-
-bool DefinitionReadFloatField(XMLParser* theXmlParser, float* theValue)
-{
-    SexyString aStringValue;
-    if (!DefinitionReadXMLString(theXmlParser, aStringValue))
-        return false;
-
-    if (sexysscanf(aStringValue.c_str(), _S("%f"), theValue) == 1)
-        return true;
-
-    DefinitionXmlError(theXmlParser, "Can't parse float value '%s'", aStringValue.c_str());
-    return false;
-}
-
-bool DefinitionReadStringField(XMLParser* theXmlParser, char** theValue)
-{
-    SexyString aStringValue;
-    if (!DefinitionReadXMLString(theXmlParser, aStringValue))
-        return false;
-
-    if (aStringValue.size() == 0)
-    {
-        *theValue = "";
-    }
-    else
-    {
-        *theValue = (char*)DefinitionAlloc(aStringValue.size());
-        strcpy(*theValue, aStringValue.c_str());
-    }
-    return true;
-}
-
-bool DefinitionReadEnumField(XMLParser* theXmlParser, int* theValue, DefSymbol* theSymbolMap)
-{
-    SexyString aStringValue;
-    if (!DefinitionReadXMLString(theXmlParser, aStringValue))
-        return false;
-
-    if (DefSymbolValueFromString(theSymbolMap, aStringValue.c_str(), theValue))
-        return true;
-
-    DefinitionXmlError(theXmlParser, "Can't parse enum value '%s'", aStringValue.c_str());
-    return false;
-}
-
-bool DefinitionReadVector2Field(XMLParser* theXmlParser, SexyVector2* theValue)
-{
-    SexyString aStringValue;
-    if (!DefinitionReadXMLString(theXmlParser, aStringValue))
-        return false;
-
-    if (sexysscanf(aStringValue.c_str(), _S("%f %f"), theValue) == 1)
-        return true;
-
-    DefinitionXmlError(theXmlParser, "Can't parse vector2 value '%s'", aStringValue.c_str());
-    return false;
-}
-
-bool DefinitionReadArrayField(XMLParser* theXmlParser, DefinitionArrayDef* theArray, DefField* theField)
-{
-    DefMap* aDefMap = (DefMap*)theField->mExtraData;
-
-    if (theArray->mArrayCount == 0)
-    {
-        theArray->mArrayCount = 1;
-        theArray->mArrayData = DefinitionAlloc(aDefMap->mDefSize);
-    }
-    else
-    {
-        // 当 theArray 中已存在元素，且元素的个数为 2 的整数次幂时
-        if (theArray->mArrayCount >= 1 && (theArray->mArrayCount == 1 || (theArray->mArrayCount & (theArray->mArrayCount - 1) == 0)))
-        {
-            void* anOldData = theArray->mArrayData;
-            theArray->mArrayData = DefinitionAlloc(2 * theArray->mArrayCount * aDefMap->mDefSize);
-            memcpy(theArray->mArrayData, anOldData, theArray->mArrayCount * aDefMap->mDefSize);
-            delete[] anOldData;
-        }
-        theArray->mArrayCount++;
-    }
-
-    if (DefinitionLoadMap(theXmlParser, aDefMap, (unsigned char*)theArray->mArrayData + aDefMap->mDefSize * (theArray->mArrayCount - 1)))
-        return true;
-
-    DefinitionXmlError(theXmlParser, "failed to read sub def");
-    return false;
-}
-
-bool DefinitionReadFloatTrackField(XMLParser* theXmlParser, FloatParameterTrack* theTrack)
-{
-    /*
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    */
-    return true;
-}
-
-bool DefinitionReadFlagField(XMLParser* theXmlParser, const SexyString& theElementName, uint* theResultValue, DefSymbol* theSymbolMap)
-{
-    int aValue;
-    if (!DefSymbolValueFromString(theSymbolMap, theElementName.c_str(), &aValue))
-        return false;
-
-    SexyString aStringValue;
-    if (!DefinitionReadXMLString(theXmlParser, aStringValue))
-        return false;
-
-    int aFlag;
-    if (sexysscanf(aStringValue.c_str(), _S("%f %f"), &aFlag) != 1)
-    {
-        DefinitionXmlError(theXmlParser, "Can't parse int value '%s'", aStringValue.c_str());
-        return false;
-    }
-
-    if (aFlag)
-    {
-        *theResultValue |= 1 << aValue;
-    }
-    else
-    {
-        *theResultValue &= ~(1 << aValue);
-    }
-    return true;
-}
-
-bool DefinitionReadImageField(XMLParser* theXmlParser, Image** theImage)
-{
-    SexyString aStringValue;
-    if (!DefinitionReadXMLString(theXmlParser, aStringValue))
-        return false;
-
-    if (DefinitionLoadImage(theImage, aStringValue))
-        return true;
-
-    std::string aMessgae = StrFormat("Failed to find image '%s' in %s", SexyStringToStringFast(aStringValue).c_str(), theXmlParser->GetFileName());
-    TodErrorMessageBox(aMessgae.c_str(), "Missing image");
-}
-
-bool DefinitionReadFontField(XMLParser* theXmlParser, Font** theFont)
-{
-    SexyString aStringValue;
-    if (!DefinitionReadXMLString(theXmlParser, aStringValue))
-        return false;
-
-    if (DefinitionLoadFont(theFont, aStringValue))
-        return true;
-
-    std::string aMessgae = StrFormat("Failed to find font '%s' in %s", SexyStringToStringFast(aStringValue).c_str(), theXmlParser->GetFileName());
-    TodErrorMessageBox(aMessgae.c_str(), "Missing font");
-}
-
-bool DefinitionReadField(XMLParser* theXmlParser, DefMap* theDefMap, void* theDefinition, bool* theDone)
-{
-    if (theXmlParser->HasFailed())
-        return false;
-
-    XMLElement aXMLElement;
-    if (!theXmlParser->NextElement(&aXMLElement) || aXMLElement.mType == XMLElement::TYPE_END)  // 读取下一个 XML 元素
-    {
-        *theDone = true;  // 没有下一个元素则表示读取完成
-        return true;
-    }
-    if (aXMLElement.mType != XMLElement::TYPE_START)  // 正常情况下，此处读取到的应是开始标签，而其他内容在后续的相应函数中读取
-    {
-        DefinitionXmlError(theXmlParser, "Missing element start");
-        return false;
-    }
-
-    for (DefField* aField = theDefMap->mMapFields; *aField->mFieldName != '\0'; aField++)
-    {
-        void* pVar = (void*)((uint)theDefinition + aField->mFieldOffset);
-        if (aField->mFieldType == DefFieldType::DT_FLAGS && DefinitionReadFlagField(theXmlParser, aXMLElement.mValue, nullptr, (DefSymbol*)aField->mExtraData))
-            return true;
-        
-        if (stricmp(aXMLElement.mValue.c_str(), aField->mFieldName) == 0)  // 判断 aXMLElement 定义的是否为该成员变量
-        {
-            bool aSuccess;
-            switch (aField->mFieldType)
-            {
-            case DefFieldType::DT_INT:
-                aSuccess = DefinitionReadIntField(theXmlParser, (int*)pVar);
-                break;
-            case DefFieldType::DT_FLOAT:
-                aSuccess = DefinitionReadFloatField(theXmlParser, (float*)pVar);
-                break;
-            case DefFieldType::DT_STRING:
-                aSuccess = DefinitionReadStringField(theXmlParser, (char**)pVar);
-                break;
-            case DefFieldType::DT_ENUM:
-                aSuccess = DefinitionReadEnumField(theXmlParser, (int*)pVar, (DefSymbol*)aField->mExtraData);
-                break;
-            case DefFieldType::DT_VECTOR2:
-                aSuccess = DefinitionReadVector2Field(theXmlParser, (SexyVector2*)pVar);
-                break;
-            case DefFieldType::DT_ARRAY:
-                aSuccess = DefinitionReadArrayField(theXmlParser, (DefinitionArrayDef*)pVar, aField);
-                break;
-            case DefFieldType::DT_TRACK_FLOAT:
-                aSuccess = DefinitionReadFloatTrackField(theXmlParser, (FloatParameterTrack*)pVar);
-                break;
-            case DefFieldType::DT_IMAGE:
-                aSuccess = DefinitionReadImageField(theXmlParser, (Image**)pVar);
-                break;
-            case DefFieldType::DT_FONT:
-                aSuccess = DefinitionReadFontField(theXmlParser, (Font**)pVar);
-                break;
-            default:
-                TOD_ASSERT(false);
-                break;
-            }
-            if (aSuccess)
-                return true;
-
-            DefinitionXmlError(theXmlParser, "Failed to read '%s' field", aXMLElement.mValue.c_str());
-            return false;
-        }
-    }
-    DefinitionXmlError(theXmlParser, "Ignoring unknown element '%s'", aXMLElement.mValue.c_str());  // aXMLElement 未定义任何成员变量时
-    return false;
-}
-
-bool DefinitionLoadMap(XMLParser* theXmlParser, DefMap* theDefMap, void* theDefinition)
-{
-    if (theDefMap->mConstructorFunc)
-        theDefMap->mConstructorFunc(theDefinition);  // 利用构造函数构造 theDefinition
-    else
-        DefinitionFillWithDefaults(theDefMap, theDefinition);  // 以默认值填充 theDefinition
-
-    bool aDone = false;
-    while (!aDone)
-        if (!DefinitionReadField(theXmlParser, theDefMap, theDefinition, &aDone))
-            return false;
-    return true;
-}
-
-bool DefinitionWriteCompiledFile(const SexyString& theCompiledFilePath, DefMap* theDefMap, void* theDefinition)
-{
-    /*
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    ####################################################################################################
-    */
-    return true;
-}
-
-bool DefinitionCompileFile(const SexyString theXMLFilePath, const SexyString& theCompiledFilePath, DefMap* theDefMap, void* theDefinition)
-{
-    XMLParser aXMLParser;
-    if (!aXMLParser.OpenFile(theXMLFilePath))
-    {
-        TodTrace(_S("XML file not found: %s\n"), theXMLFilePath.c_str());
-        return false;
-    }
-    else if (!DefinitionLoadMap(&aXMLParser, theDefMap, theDefinition))
-        return false;
-    
-    DefinitionWriteCompiledFile(theCompiledFilePath, theDefMap, theDefinition);
-    return true;
-}
-
-//0x4447F0 : (void* def, *defMap, string& xmlFilePath)  //esp -= 0xC
+//0x4447F0
 bool DefinitionCompileAndLoad(const SexyString& theXMLFilePath, DefMap* theDefMap, void* theDefinition)
 {
-    //Changed to compile from in debug to this preprocessor
-#ifdef _COMPILEXML  // 内测版执行的内容
-
-    TodHesitationTrace(_S("predef"));
-    SexyString aCompiledFilePath = DefinitionGetCompiledFilePathFromXMLFilePath(theXMLFilePath);
-    if (DefinitionIsCompiled(theXMLFilePath) && DefinitionReadCompiledFile(aCompiledFilePath, theDefMap, theDefinition))
-    {
-        TodHesitationTrace(_S("loaded %s"), aCompiledFilePath.c_str());
-        return true;
-    }
-    else
-    {
-        PerfTimer aTimer;
-        aTimer.Start();
-        bool aResult = DefinitionCompileFile(theXMLFilePath, aCompiledFilePath, theDefMap, theDefinition);
-        TodTrace(_S("compile %d ms:'%s'"), (int)aTimer.GetDuration(), aCompiledFilePath.c_str());
-        TodHesitationTrace(_S("compiled %s"), aCompiledFilePath.c_str());
-        return aResult;
-    }
-
-#else  // 原版执行的内容
-
     SexyString aCompiledFilePath = DefinitionGetCompiledFilePathFromXMLFilePath(theXMLFilePath);
     if (DefinitionReadCompiledFile(aCompiledFilePath, theDefMap, theDefinition))
         return true;
 
-    TodErrorMessageBox(StrFormat(_S("missing resource %s"), aCompiledFilePath.c_str()).c_str(), _S("Error"));
+    TodErrorMessageBox(StrFormat("missing resource %s", aCompiledFilePath.c_str()).c_str(), "Error");
     exit(0);
-    
-#endif
 }
 
 //0x4448E0
@@ -1045,8 +675,8 @@ float FloatTrackEvaluateFromLastTime(FloatParameterTrack& theTrack, float theTim
 void DefinitionFreeArrayField(DefinitionArrayDef* theArray, DefMap* theDefMap)
 {
     for (int i = 0; i < theArray->mArrayCount; i++)
-        DefinitionFreeMap(theDefMap, (void*)((int)theArray->mArrayData + theDefMap->mDefSize * i));  // 最后一个参数表示 pData[i]
-    delete[] theArray->mArrayData;
+        DefinitionFreeMap(theDefMap, (uchar*)theArray->mArrayData + theDefMap->mMemorySize * i);  // 最后一个参数表示 pData[i]
+    delete[] (uchar*)theArray->mArrayData;
     theArray->mArrayData = nullptr;
 }
 
@@ -1056,7 +686,7 @@ void DefinitionFreeMap(DefMap* theDefMap, void* theDefinition)
     // 根据 theDefMap 遍历 theDefinition 的每个成员变量
     for (DefField* aField = theDefMap->mMapFields; *aField->mFieldName != '\0'; aField++)
     {
-        void* aVar = (void*)((int)theDefinition + aField->mFieldOffset);  // 指向该成员变量的指针
+        void* aVar = (uchar*)theDefinition + aField->mMemoryOffset;  // 指向该成员变量的指针
         switch (aField->mFieldType)
         {
         case DefFieldType::DT_STRING:
@@ -1071,6 +701,8 @@ void DefinitionFreeMap(DefMap* theDefMap, void* theDefinition)
             if (((FloatParameterTrack*)aVar)->mCountNodes != 0)
                 delete[]((FloatParameterTrack*)aVar)->mNodes;  // 释放浮点参数轨道的节点
             ((FloatParameterTrack*)aVar)->mNodes = nullptr;
+            break;
+        default:
             break;
         }
     }

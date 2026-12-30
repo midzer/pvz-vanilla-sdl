@@ -3,7 +3,6 @@
 
 using namespace Sexy;
 
-#pragma warning(disable:4311 4312)
 
 static bool gNeedRecalcVariableToIdMap = false;
 
@@ -2477,17 +2476,17 @@ int& Sexy::GetSoundRefById(int theId)
 
 static Sexy::ResourceId GetIdByVariable(const void *theVariable)
 {
-	typedef std::map<int,int> MyMap;
+	typedef std::map<const void*,int> MyMap;
 	static MyMap aMap;
 	if(gNeedRecalcVariableToIdMap)
 	{
 		gNeedRecalcVariableToIdMap = false;
 		aMap.clear();
 		for(int i=0; i<RESOURCE_ID_MAX; i++)
-			aMap[*(int*)gResources[i]] = i;
+			aMap[*(const void**)gResources[i]] = i;
 	}
 
-	MyMap::iterator anItr = aMap.find((int)theVariable);
+	MyMap::iterator anItr = aMap.find(theVariable);
 	if (anItr == aMap.end())
 		return RESOURCE_ID_MAX;
 	else

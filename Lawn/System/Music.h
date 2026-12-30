@@ -2,7 +2,7 @@
 #define __MUSIC_H__
 
 #include <string>
-#include "../../SexyAppFramework/bass.h"
+#include "../../SexyAppFramework/Common.h"
 
 class LawnApp;
 namespace Sexy
@@ -56,13 +56,6 @@ enum MusicDrumsState
 	MUSIC_DRUMS_FADING
 };
 
-class MusicFileData
-{
-public:
-	unsigned int*				mFileData;
-};
-extern MusicFileData gMusicFileData[MusicFile::NUM_MUSIC_FILES];  //0x6A9ED0
-
 class Music
 {
 public:
@@ -90,12 +83,11 @@ public:
 public:
 	Music();
 
-	void						MusicInit();
+	void						LoadMusicStep(int theStep);
 	void						MusicDispose() { ; }
 	void						MusicUpdate();
 	void						StopAllMusic();
 	/*inline*/ void				PlayMusic(MusicTune theMusicTune, int theOffset = -1, int theDrumsOffset = -1);
-	/*inline*/ HMUSIC			GetBassMusicHandle(MusicFile theMusicFile);
 	void						StartGameMusic();
 	/*inline*/ void				LoadSong(MusicFile theMusicFile, const std::string& theFileName);
 	void						MusicResync();
@@ -109,7 +101,7 @@ public:
 	/*inline*/ void				MakeSureMusicIsPlaying(MusicTune theMusicTune);
 	/*inline*/ void				FadeOut(int theFadeOutDuration);
 	void						SetupMusicFileForTune(MusicFile theMusicFile, MusicTune theMusicTune);
-	unsigned long				GetMusicOrder(MusicFile theMusicFile);
+	uint32_t				GetMusicOrder(MusicFile theMusicFile);
 	void						MusicLoadCreditsSong();
 	int							GetNumLoadingTasks();
 };

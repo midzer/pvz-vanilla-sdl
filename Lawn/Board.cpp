@@ -6,7 +6,6 @@
 #include "Widget/LawnDialog.h"
 #include "System/PlayerInfo.h"
 #include "System/PoolEffect.h"
-#include "System/PopDRMComm.h"
 #include "System/TypingCheck.h"
 #include "Widget/StoreScreen.h"
 #include "Widget/AwardScreen.h"
@@ -20,22 +19,19 @@
 #include "../SexyAppFramework/Dialog.h"
 #include "../SexyAppFramework/MTRand.h"
 #include "../Sexy.TodLib/TodParticle.h"
-#include "../SexyAppFramework/SysFont.h"
 #include "../Sexy.TodLib/EffectSystem.h"
 #include "../Sexy.TodLib/TodStringFile.h"
 #include "../SexyAppFramework/ImageFont.h"
-#include "../SexyAppFramework/BassLoader.h"
 #include "../SexyAppFramework/SoundManager.h"
 #include "../SexyAppFramework/ButtonWidget.h"
 #include "../SexyAppFramework/WidgetManager.h"
 #include "../SexyAppFramework/SoundInstance.h"
 
-#define SEXY_PERF_ENABLED
 #include "../SexyAppFramework/PerfTimer.h"
+#include "../SexyAppFramework/MusicInterface.h"
 
 //#define SEXY_MEMTRACE
-//#include "../SexyAppFramework/memmgr.h"
-
+//
 bool gShownMoreSunTutorial = false;
 
 //0x407B50
@@ -120,7 +116,7 @@ Board::Board(LawnApp* theApp)
 	mIntervalDrawTime = 0;
 	mIntervalDrawCountStart = 0;
 	mPreloadTime = 0;
-	mGameID = _time32(nullptr);
+	mGameID = time(nullptr);
 	mMinFPS = 1000.0f;
 	mGravesCleared = 0;
 	mPlantsEaten = 0;
@@ -148,7 +144,7 @@ Board::Board(LawnApp* theApp)
 	mSukhbirMode = mApp->mSukhbirMode;
 	mShowShovel = false;
 	mToolTip = new ToolTipWidget();
-	mDebugFont = new SysFont("Arial Unicode MS", 10, true, false, false);
+	mDebugFont = mApp->GetDefaultFont();
 	mAdvice = new MessageWidget(mApp);
 	mBackground = BackgroundType::BACKGROUND_1_DAY;
 	mMainCounter = 0;
@@ -337,7 +333,7 @@ void Board::SaveGame(const string& theFileName)
 
 void Board::ResetFPSStats()
 {
-	DWORD aTickCount = GetTickCount();
+	uint32_t aTickCount = SDL_GetTicks();
 	mStartDrawTime = aTickCount;
 	mIntervalDrawTime = aTickCount;
 	mDrawCount = 1;
@@ -497,7 +493,7 @@ void Board::AddGraveStones(int theGridX, int theCount, MTRand& theLevelRNG)
 	int i = 0;
 	while (i < theCount)
 	{
-		int aGridY = theLevelRNG.Next((unsigned long)MAX_GRID_SIZE_Y);
+		int aGridY = theLevelRNG.Next((uint32_t)MAX_GRID_SIZE_Y);
 		//if (aAllowGraveStone[aGridY])
 		//{
 		//	aAllowGraveStone[aGridY] = false;
@@ -4735,10 +4731,6 @@ void Board::MouseUp(int x, int y, int theClickCount)
 			}
 			else if (mApp->mGameMode == GameMode::GAMEMODE_UPSELL)
 			{
-				if (mApp->mDRM)
-				{
-					mApp->mDRM->BuyGame();
-				}
 				mApp->DoBackToMain();
 			}
 		}
@@ -4804,7 +4796,7 @@ void Board::PickSpecialGraveStone()
 
 	if (aPickCount > 0)
 	{
-		((GridItem*)TodPickFromArray((int*)aPicks, aPickCount))->mGridItemState = GridItemState::GRIDITEM_STATE_GRAVESTONE_SPECIAL;
+		aPicks[Rand(aPickCount)]->mGridItemState = GridItemState::GRIDITEM_STATE_GRAVESTONE_SPECIAL;
 	}
 }
 
@@ -7139,8 +7131,8 @@ void Board::DrawDebugText(Graphics* g)
 			aText += StrFormat(_S("\n"));
 
 			int aPackedOrderMain = mApp->mMusic->GetMusicOrder(mApp->mMusic->mCurMusicFileMain);
-			int aCurrentOrder = LOWORD(aPackedOrderMain);
-			aText += StrFormat(_S("Music order %02d row %02d\n"), LOWORD(aPackedOrderMain), HIWORD(aPackedOrderMain) / 4);
+			int aCurrentOrder = LoWord(aPackedOrderMain);
+			aText += StrFormat(_S("Music order %02d row %02d\n"), LoWord(aPackedOrderMain), HiWord(aPackedOrderMain) / 4);
 			if (mApp->mMusic->mCurMusicTune == MusicTune::MUSIC_TUNE_DAY_GRASSWALK ||
 				mApp->mMusic->mCurMusicTune == MusicTune::MUSIC_TUNE_POOL_WATERYGRAVES ||
 				mApp->mMusic->mCurMusicTune == MusicTune::MUSIC_TUNE_FOG_RIGORMORMIST ||
@@ -7148,29 +7140,26 @@ void Board::DrawDebugText(Graphics* g)
 			{
 				int aPackedOrderHihats = mApp->mMusic->GetMusicOrder(mApp->mMusic->mCurMusicFileHihats);
 				int aPackedOrderDrums = mApp->mMusic->GetMusicOrder(mApp->mMusic->mCurMusicFileDrums);
-				if (aCurrentOrder == LOWORD(aPackedOrderHihats) && aCurrentOrder == LOWORD(aPackedOrderDrums))
+				if (aCurrentOrder == LoWord(aPackedOrderHihats) && aCurrentOrder == LoWord(aPackedOrderDrums))
 				{
-					int aDiffHihats = HIWORD(aPackedOrderHihats) - HIWORD(aPackedOrderMain);
-					int aDiffDrums = HIWORD(aPackedOrderDrums) - HIWORD(aPackedOrderMain);
+					int aDiffHihats = HiWord(aPackedOrderHihats) - HiWord(aPackedOrderMain);
+					int aDiffDrums = HiWord(aPackedOrderDrums) - HiWord(aPackedOrderMain);
 					if (abs(aDiffHihats) > 1 || abs(aDiffDrums) > 1)
 					{
 						aText += StrFormat(_S("Music unsynced hihats %d drums %d\n"), aDiffHihats, aDiffDrums);
 					}
 				}
 
-				HMUSIC aMusicHandle1 = mApp->mMusic->GetBassMusicHandle(mApp->mMusic->mCurMusicFileMain);
-				HMUSIC aMusicHandle2 = mApp->mMusic->GetBassMusicHandle(mApp->mMusic->mCurMusicFileHihats);
-				HMUSIC aMusicHandle3 = mApp->mMusic->GetBassMusicHandle(mApp->mMusic->mCurMusicFileDrums);
-				int bpm1 = gBass->BASS_MusicGetAttribute(aMusicHandle1, BASS_MUSIC_ATTRIB_BPM);
-				int bpm2 = gBass->BASS_MusicGetAttribute(aMusicHandle2, BASS_MUSIC_ATTRIB_BPM);
-				int bpm3 = gBass->BASS_MusicGetAttribute(aMusicHandle3, BASS_MUSIC_ATTRIB_BPM);
+				int bpm1 = mApp->mMusicInterface->GetBPM(mApp->mMusic->mCurMusicFileMain);
+				int bpm2 = mApp->mMusicInterface->GetBPM(mApp->mMusic->mCurMusicFileHihats);
+				int bpm3 = mApp->mMusicInterface->GetBPM(mApp->mMusic->mCurMusicFileDrums);
 				aText += StrFormat(_S("bpm1 %d bmp2 %d bpm3 %d\n"), bpm1, bpm2, bpm3);
 			}
 			else if (mApp->mMusic->mCurMusicTune == MusicTune::MUSIC_TUNE_NIGHT_MOONGRAINS)
 			{
 				int aPackedOrderDrums = mApp->mMusic->GetMusicOrder(mApp->mMusic->mCurMusicFileDrums);
-				aText += StrFormat(_S("Drum order %02d row %02d\n"), LOWORD(aPackedOrderDrums), HIWORD(aPackedOrderDrums) / 4);
-				int aDiffDrums = HIWORD(aPackedOrderDrums) - HIWORD(aPackedOrderMain);
+				aText += StrFormat(_S("Drum order %02d row %02d\n"), LoWord(aPackedOrderDrums), HiWord(aPackedOrderDrums) / 4);
+				int aDiffDrums = HiWord(aPackedOrderDrums) - HiWord(aPackedOrderMain);
 				if (abs(aDiffDrums) > 0 && abs(aDiffDrums) <= 128)
 				{
 					aText += StrFormat(_S("Drums unsynced %d"), aDiffDrums);
@@ -7511,7 +7500,7 @@ void Board::UpdateFog()
 //0x41A730
 void Board::DrawFog(Graphics* g)
 {
-	Image* aImageFog = mApp->Is3DAccelerated() ? Sexy::IMAGE_FOG : Sexy::IMAGE_FOG_SOFTWARE;
+	Image* aImageFog = Sexy::IMAGE_FOG;
 	for (int x = 0; x < MAX_GRID_SIZE_X; x++)
 	{
 		for (int y = 0; y < MAX_GRID_SIZE_Y + 1; y++)
@@ -7537,14 +7526,6 @@ void Board::DrawFog(Graphics* g)
 
 			int aColorVariant = 255 - aCelLook * 1.5 - aMotion * 1.5;
 			int aLightnessVariant = 255 - aCelLook - aMotion;
-			if (!mApp->Is3DAccelerated())
-			{
-				aPosX += 10;
-				aPosY += 3;
-				aCelCol = aCelLook % Sexy::IMAGE_FOG_SOFTWARE->mNumCols;
-				aColorVariant = 255;
-				aLightnessVariant = 255;
-			}
 
 			g->SetColorizeImages(true);
 			g->SetColor(Color(aColorVariant, aColorVariant, aLightnessVariant, aFadeAmount));
@@ -7641,7 +7622,7 @@ void Board::Draw(Graphics* g)
 
 	if (mDrawCount && mCutScene->mPreloaded)
 	{
-		int aTickCount = GetTickCount();
+		int aTickCount = SDL_GetTicks();
 		int aIntervalDraws = mDrawCount - mIntervalDrawCountStart;
 		int aInterval = aTickCount - mIntervalDrawTime;
 		if (aInterval > 10000)
@@ -8606,10 +8587,6 @@ void Board::KeyChar(SexyChar theChar)
 			mSunMoney = 0;
 		}
 		return;
-	}
-	if (theChar == _S('%'))
-	{
-		mApp->SwitchScreenMode(mApp->mIsWindowed, !mApp->Is3DAccelerated(), false);
 	}
 	if (theChar == _S('M'))
 	{

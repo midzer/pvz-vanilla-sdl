@@ -4,39 +4,28 @@
 #include "Image.h"
 
 #define OPTIMIZE_SOFTWARE_DRAWING
-#ifdef OPTIMIZE_SOFTWARE_DRAWING
-extern bool gOptimizeSoftwareDrawing;
-#endif
 
 namespace Sexy
 {
 
-const ulong MEMORYCHECK_ID = 0x4BEEFADE;
-
-class NativeDisplay;
 class SexyAppBase;
 
 class MemoryImage : public Image
 {
 public:
-	ulong*					mBits;
+	uint32_t*					mBits;
 	int						mBitsChangedCount;
 	void*					mD3DData;
-	DWORD					mD3DFlags;	// see D3DInterface.h for possible values
+	uint32_t					mRenderFlags;	// see RENDERIMAGEFLAG_SANDING
 
-	ulong*					mColorTable;	
-	uchar*					mColorIndices;
-	
+
 	bool					mForcedMode;
 	bool					mHasTrans;
 	bool					mHasAlpha;
 	bool					mIsVolatile;
 	bool					mPurgeBits;
-	bool					mWantPal;
-	
-	ulong*					mNativeAlphaData;
+
 	uchar*					mRLAlphaData;
-	uchar*					mRLAdditiveData;	
 
 	bool					mBitsChanged;
 	SexyAppBase*			mApp;
@@ -45,19 +34,15 @@ private:
 	void					Init();
 
 public:
-	virtual void*			GetNativeAlphaData(NativeDisplay *theNative);
 	virtual uchar*			GetRLAlphaData();
-	virtual uchar*			GetRLAdditiveData(NativeDisplay *theNative);
 	virtual void			PurgeBits();
 	virtual void			DeleteSWBuffers();
 	virtual void			Delete3DBuffers();	
 	virtual void			DeleteExtraBuffers();
-	virtual void			ReInit();
 
 	virtual void			BitsChanged();
 	virtual void			CommitBits();
 	
-	virtual void			DeleteNativeData();	
 
 	void					NormalBlt(Image* theImage, int theX, int theY, const Rect& theSrcRect, const Color& theColor);
 	void					AdditiveBlt(Image* theImage, int theX, int theY, const Rect& theSrcRect, const Color& theColor);
@@ -76,7 +61,7 @@ public:
 	void					BltMatrixHelper(Image* theImage, float x, float y, const SexyMatrix3 &theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect &theSrcRect, void *theSurface, int theBytePitch, int thePixelFormat, bool blend);
 	void					BltTrianglesTexHelper(Image *theTexture, const TriVertex theVertices[][3], int theNumTriangles, const Rect &theClipRect, const Color &theColor, int theDrawMode, void *theSurface, int theBytePitch, int thePixelFormat, float tx, float ty, bool blend);
 
-	void					FillScanLinesWithCoverage(Span* theSpans, int theSpanCount, const Color& theColor, int theDrawMode, const BYTE* theCoverage, int theCoverX, int theCoverY, int theCoverWidth, int theCoverHeight);
+	void					FillScanLinesWithCoverage(Span* theSpans, int theSpanCount, const Color& theColor, int theDrawMode, const uchar* theCoverage, int theCoverX, int theCoverY, int theCoverWidth, int theCoverHeight);
 
 
 public:
@@ -86,9 +71,10 @@ public:
 	virtual ~MemoryImage();
 
 	virtual void			Clear();
-	virtual void			SetBits(ulong* theBits, int theWidth, int theHeight, bool commitBits = true);
+	virtual void			SetBits(uint32_t* theBits, int theWidth, int theHeight, bool commitBits = true);
+	void					TakeBits(uint32_t* theBits, int theWidth, int theHeight);	// theBits is a new[] array that this image will own
 	virtual void			Create(int theWidth, int theHeight);
-	virtual ulong*			GetBits();	
+	virtual uint32_t*			GetBits();	
 	
 	virtual void			FillRect(const Rect& theRect, const Color& theColor, int theDrawMode);
 	virtual void			ClearRect(const Rect& theRect);
@@ -102,10 +88,11 @@ public:
 	virtual void			BltMatrix(Image* theImage, float x, float y, const SexyMatrix3 &theMatrix, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect &theSrcRect, bool blend);
 	virtual void			BltTrianglesTex(Image *theTexture, const TriVertex theVertices[][3], int theNumTriangles, const Rect& theClipRect, const Color &theColor, int theDrawMode, float tx, float ty, bool blend);
 
+	virtual void			BltMirror(Image* theImage, int theX, int theY, const Rect& theSrcRect, const Color& theColor, int theDrawMode);
+	virtual void			StretchBltMirror(Image* theImage, const Rect& theDestRect, const Rect& theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode, bool fastStretch);
+
 	virtual void			SetImageMode(bool hasTrans, bool hasAlpha);
 	virtual void			SetVolatile(bool isVolatile);	
-
-	virtual bool			Palletize();
 };
 
 }

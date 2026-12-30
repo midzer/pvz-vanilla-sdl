@@ -7,9 +7,9 @@
 #include "../GameConstants.h"
 #include "../Sexy.TodLib/TodCommon.h"
 #include "../SexyAppFramework/Font.h"
-#include "../../SexyAppFramework/Dialog.h"
+#include "../SexyAppFramework/Dialog.h"
 #include "../SexyAppFramework/SexyMatrix.h"
-#include "../../SexyAppFramework/Checkbox.h"
+#include "../SexyAppFramework/Checkbox.h"
 
 int gLawnEditWidgetColors[][4] = {
     { 0,   0,   0,   0 },
@@ -124,9 +124,9 @@ std::string GetSavedGameName(GameMode theGameMode, int theProfileId)
 //0x456980
 int GetCurrentDaysSince2000()
 {
-    __time64_t aNow = _time64(nullptr);
+    time_t aNow = time(nullptr);
     tm aNowTM;
-    _localtime64_s(&aNowTM, &aNow);
+    localtime_r(&aNow, &aNowTM);
 
     int dy = aNowTM.tm_year - 100;
     return dy * 365 + (dy - 1) / 400 - (dy - 1) / 100 + (dy - 1) / 4 + aNowTM.tm_yday + 1;

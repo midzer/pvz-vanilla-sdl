@@ -1354,11 +1354,11 @@ enum ZombieType
 };
 
 //////////////////////////////
-enum AttachmentID { ATTACHMENTID_NULL };
-enum CoinID { COINID_NULL };
-enum ParticleID { PARTICLEID_NULL };
-enum ParticleEmitterID { PARTICLEEMITTERID_NULL };
-enum ParticleSystemID { PARTICLESYSTEMID_NULL };
-enum PlantID { PLANTID_NULL };
-enum ReanimationID { REANIMATIONID_NULL };
-enum ZombieID { ZOMBIEID_NULL };
+enum AttachmentID : unsigned int { ATTACHMENTID_NULL };
+enum CoinID : unsigned int { COINID_NULL };
+enum ParticleID : unsigned int { PARTICLEID_NULL };
+enum ParticleEmitterID : unsigned int { PARTICLEEMITTERID_NULL };
+enum ParticleSystemID : unsigned int { PARTICLESYSTEMID_NULL };
+enum PlantID : unsigned int { PLANTID_NULL };
+enum ReanimationID : unsigned int { REANIMATIONID_NULL };
+enum ZombieID : unsigned int { ZOMBIEID_NULL };

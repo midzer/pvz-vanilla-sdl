@@ -81,149 +81,6 @@
 #define END_ROW }
 
 {
-#if defined(OPTIMIZE_SOFTWARE_DRAWING) && defined(WRITE_PIXEL_OPTIMIZED)
-	if (gOptimizeSoftwareDrawing)
-	{
-		if (aNumBits == 16)
-		{
-#ifdef WRITE_PIXEL_OPTIMIZED_565
-			if (aGMask == 0x7E0) // 5-6-5
-			{
-				EACH_ROW
-				for (int x = aLeft; x <= aRight; x++)
-				{
-					int aUInt = (aU >> 16);
-					int aVInt = (aV >> 16);
-								
-					SRC_TYPE* srcptr = aSrcBits + 
-						(aVInt * aWidth) + aUInt;
-
-					int aUFactor = (aU & 0xFFFE) + 1; // aUFactor needs to be between 1 and 0xFFFF to avoid overflow
-					int aVFactor = (aV & 0xFFFE) + 1; // ditto for aVFactor
-
-					ulong src1 = READ_COLOR(srcptr);
-					ulong src2 = READ_COLOR(srcptr+1);
-					ulong src3 = READ_COLOR(srcptr+theImage->mWidth);
-					ulong src4 = READ_COLOR(srcptr+1+theImage->mWidth);
-					
-					int a1 = ((src1 >> 24) * ((ulong) ((0x10000  - aUFactor) * (0x10000  - aVFactor)) >> 16)) >> 16;
-					int a2 = ((src2 >> 24) * ((ulong) ((           aUFactor) * (0x10000  - aVFactor)) >> 16)) >> 16;
-					int a3 = ((src3 >> 24) * ((ulong) ((0x10000  - aUFactor) * (           aVFactor)) >> 16)) >> 16;
-					int a4 = ((src4 >> 24) * ((ulong) ((           aUFactor) * (           aVFactor)) >> 16)) >> 16;
-
-					WRITE_PIXEL_OPTIMIZED_565;
-
-					aU += aCosLong;
-					aV += aSinLong;
-				}
-				END_ROW
-			}
-#endif
-#ifdef WRITE_PIXEL_OPTIMIZED_555
-#ifdef WRITE_PIXEL_OPTIMIZED_565
-			else
-#endif
-			if (aGMask == 0x3E0) // 5-5-5
-			{
-				EACH_ROW
-				for (int x = aLeft; x <= aRight; x++)
-				{
-					int aUInt = (aU >> 16);
-					int aVInt = (aV >> 16);
-								
-					SRC_TYPE* srcptr = aSrcBits + 
-						(aVInt * aWidth) + aUInt;
-
-					int aUFactor = (aU & 0xFFFE) + 1; // aUFactor needs to be between 1 and 0xFFFF to avoid overflow
-					int aVFactor = (aV & 0xFFFE) + 1; // ditto for aVFactor
-
-					ulong src1 = READ_COLOR(srcptr);
-					ulong src2 = READ_COLOR(srcptr+1);
-					ulong src3 = READ_COLOR(srcptr+theImage->mWidth);
-					ulong src4 = READ_COLOR(srcptr+1+theImage->mWidth);
-					
-					int a1 = ((src1 >> 24) * ((ulong) ((0x10000  - aUFactor) * (0x10000  - aVFactor)) >> 16)) >> 16;
-					int a2 = ((src2 >> 24) * ((ulong) ((           aUFactor) * (0x10000  - aVFactor)) >> 16)) >> 16;
-					int a3 = ((src3 >> 24) * ((ulong) ((0x10000  - aUFactor) * (           aVFactor)) >> 16)) >> 16;
-					int a4 = ((src4 >> 24) * ((ulong) ((           aUFactor) * (           aVFactor)) >> 16)) >> 16;
-
-					WRITE_PIXEL_OPTIMIZED_555;
-
-					aU += aCosLong;
-					aV += aSinLong;
-				}
-				END_ROW
-			}
-#endif
-#if defined(WRITE_PIXEL_OPTIMIZED_555) || defined(WRITE_PIXEL_OPTIMIZED_565)
-			else
-#endif
-			{
-				EACH_ROW
-				for (int x = aLeft; x <= aRight; x++)
-				{
-					int aUInt = (aU >> 16);
-					int aVInt = (aV >> 16);
-								
-					SRC_TYPE* srcptr = aSrcBits + 
-						(aVInt * aWidth) + aUInt;
-
-					int aUFactor = (aU & 0xFFFE) + 1; // aUFactor needs to be between 1 and 0xFFFF to avoid overflow
-					int aVFactor = (aV & 0xFFFE) + 1; // ditto for aVFactor
-
-					ulong src1 = READ_COLOR(srcptr);
-					ulong src2 = READ_COLOR(srcptr+1);
-					ulong src3 = READ_COLOR(srcptr+theImage->mWidth);
-					ulong src4 = READ_COLOR(srcptr+1+theImage->mWidth);
-					
-					int a1 = ((src1 >> 24) * ((ulong) ((0x10000  - aUFactor) * (0x10000  - aVFactor)) >> 16)) >> 16;
-					int a2 = ((src2 >> 24) * ((ulong) ((           aUFactor) * (0x10000  - aVFactor)) >> 16)) >> 16;
-					int a3 = ((src3 >> 24) * ((ulong) ((0x10000  - aUFactor) * (           aVFactor)) >> 16)) >> 16;
-					int a4 = ((src4 >> 24) * ((ulong) ((           aUFactor) * (           aVFactor)) >> 16)) >> 16;
-					
-					WRITE_PIXEL;
-
-					aU += aCosLong;
-					aV += aSinLong;
-				}
-				END_ROW
-			}
-		}
-		else if (aNumBits == 32)
-		{
-			EACH_ROW
-			for (int x = aLeft; x <= aRight; x++)
-			{
-				int aUInt = (aU >> 16);
-				int aVInt = (aV >> 16);
-							
-				SRC_TYPE* srcptr = aSrcBits + 
-					(aVInt * aWidth) + aUInt;
-
-				int aUFactor = (aU & 0xFFFE) + 1; // aUFactor needs to be between 1 and 0xFFFF to avoid overflow
-				int aVFactor = (aV & 0xFFFE) + 1; // ditto for aVFactor
-
-				ulong src1 = READ_COLOR(srcptr);
-				ulong src2 = READ_COLOR(srcptr+1);
-				ulong src3 = READ_COLOR(srcptr+theImage->mWidth);
-				ulong src4 = READ_COLOR(srcptr+1+theImage->mWidth);
-				
-				int a1 = ((src1 >> 24) * ((ulong) ((0x10000  - aUFactor) * (0x10000  - aVFactor)) >> 16)) >> 16;
-				int a2 = ((src2 >> 24) * ((ulong) ((           aUFactor) * (0x10000  - aVFactor)) >> 16)) >> 16;
-				int a3 = ((src3 >> 24) * ((ulong) ((0x10000  - aUFactor) * (           aVFactor)) >> 16)) >> 16;
-				int a4 = ((src4 >> 24) * ((ulong) ((           aUFactor) * (           aVFactor)) >> 16)) >> 16;
-				
-				WRITE_PIXEL_OPTIMIZED;
-
-				aU += aCosLong;
-				aV += aSinLong;
-			}
-			END_ROW
-		}
-	}
-	else
-	{
-#endif
 		EACH_ROW
 		for (int x = aLeft; x <= aRight; x++)
 		{
@@ -236,15 +93,15 @@
 			int aUFactor = (aU & 0xFFFE) + 1; // aUFactor needs to be between 1 and 0xFFFF to avoid overflow
 			int aVFactor = (aV & 0xFFFE) + 1; // ditto for aVFactor
 
-			ulong src1 = READ_COLOR(srcptr);
-			ulong src2 = READ_COLOR(srcptr+1);
-			ulong src3 = READ_COLOR(srcptr+theImage->mWidth);
-			ulong src4 = READ_COLOR(srcptr+1+theImage->mWidth);
+			uint32_t src1 = READ_COLOR(srcptr);
+			uint32_t src2 = READ_COLOR(srcptr+1);
+			uint32_t src3 = READ_COLOR(srcptr+theImage->mWidth);
+			uint32_t src4 = READ_COLOR(srcptr+1+theImage->mWidth);
 			
-			int a1 = ((src1 >> 24) * ((ulong) ((0x10000  - aUFactor) * (0x10000  - aVFactor)) >> 16)) >> 16;
-			int a2 = ((src2 >> 24) * ((ulong) ((           aUFactor) * (0x10000  - aVFactor)) >> 16)) >> 16;
-			int a3 = ((src3 >> 24) * ((ulong) ((0x10000  - aUFactor) * (           aVFactor)) >> 16)) >> 16;
-			int a4 = ((src4 >> 24) * ((ulong) ((           aUFactor) * (           aVFactor)) >> 16)) >> 16;
+			int a1 = ((src1 >> 24) * ((uint32_t) ((0x10000  - aUFactor) * (0x10000  - aVFactor)) >> 16)) >> 16;
+			int a2 = ((src2 >> 24) * ((uint32_t) ((           aUFactor) * (0x10000  - aVFactor)) >> 16)) >> 16;
+			int a3 = ((src3 >> 24) * ((uint32_t) ((0x10000  - aUFactor) * (           aVFactor)) >> 16)) >> 16;
+			int a4 = ((src4 >> 24) * ((uint32_t) ((           aUFactor) * (           aVFactor)) >> 16)) >> 16;
 			
 			WRITE_PIXEL;
 
@@ -253,7 +110,4 @@
 			aV += aSinLong;
 		}
 		END_ROW
-#if defined(OPTIMIZE_SOFTWARE_DRAWING) && defined(WRITE_PIXEL_OPTIMIZED)
-	}
-#endif
 }

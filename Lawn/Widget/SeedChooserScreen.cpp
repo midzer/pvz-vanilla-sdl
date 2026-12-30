@@ -4,19 +4,18 @@
 #include "../Zombie.h"
 #include "GameButton.h"
 #include "StoreScreen.h"
-#include "../Cutscene.h"
+#include "../CutScene.h"
 #include "../SeedPacket.h"
 #include "../../LawnApp.h"
 #include "AlmanacDialog.h"
 #include "ImitaterDialog.h"
 #include "../System/Music.h"
 #include "../../Resources.h"
-#include "../../Lawn/Plant.h"
+#include "../Plant.h"
 #include "../ToolTipWidget.h"
 #include "SeedChooserScreen.h"
 #include "../../GameConstants.h"
 #include "../System/PlayerInfo.h"
-#include "../System/PopDRMComm.h"
 #include "../../SexyAppFramework/Debug.h"
 #include "../../SexyAppFramework/Dialog.h"
 #include "../../SexyAppFramework/MTRand.h"
@@ -193,7 +192,7 @@ int SeedChooserScreen::PickFromWeightedArrayUsingSpecialRandSeed(TodWeightedArra
 		aTotalWeight += theArray[i].mWeight;
 	DBG_ASSERT(aTotalWeight > 0);
 
-	int aRndResult = theLevelRNG.Next((unsigned long)aTotalWeight);
+	int aRndResult = theLevelRNG.Next((uint32_t)aTotalWeight);
 	int aWeight = 0;
 	for (int j = 0; j < theCount; j++)
 	{
@@ -571,10 +570,23 @@ void SeedChooserScreen::Update()
 	MarkDirty();
 }
 
-bool SeedChooserScreen::DisplayRepickWarningDialog(const SexyChar* theMessage)
+// Shows the warnings one after another, until the player wants to choose again or has seen them all
+void SeedChooserScreen::ShowRepickWarnings()
 {
-	return mApp->LawnMessageBox(Dialogs::DIALOG_CHOOSER_WARNING, _S("[DIALOG_WARNING]"), theMessage, _S("[DIALOG_BUTTON_YES]"),
-		_S("[REPICK_BUTTON]"), Dialog::BUTTONS_YES_NO) == Dialog::ID_YES;
+	if (mRepickWarnings.empty())
+	{
+		CloseSeedChooser();
+		return;
+	}
+
+	SexyString aMessage = mRepickWarnings.front();
+	mRepickWarnings.pop_front();
+	mApp->LawnMessageBox(Dialogs::DIALOG_CHOOSER_WARNING, _S("[DIALOG_WARNING]"), aMessage.c_str(), _S("[DIALOG_BUTTON_YES]"),
+		_S("[REPICK_BUTTON]"), Dialog::BUTTONS_YES_NO, [this](int theResult)
+		{
+			if (theResult == Dialog::ID_YES)
+				ShowRepickWarnings();
+		});
 }
 
 bool SeedChooserScreen::FlyersAreComming()
@@ -607,104 +619,81 @@ bool SeedChooserScreen::FlyProtectionCurrentlyPlanted()
 	return false;
 }
 
-bool SeedChooserScreen::CheckSeedUpgrade(SeedType theSeedTypeTo, SeedType theSeedTypeFrom)
+void SeedChooserScreen::CheckSeedUpgrade(SeedType theSeedTypeTo, SeedType theSeedTypeFrom)
 {
 	if (mApp->IsSurvivalMode() || !PickedPlantType(theSeedTypeTo) || PickedPlantType(theSeedTypeFrom))
-		return true;
+		return;
 
 	SexyString aWarning = TodStringTranslate(_S("[SEED_CHOOSER_UPGRADE_WARNING]"));
 	aWarning = TodReplaceString(aWarning, _S("{UPGRADE_TO}"), Plant::GetNameString(theSeedTypeTo));
 	aWarning = TodReplaceString(aWarning, _S("{UPGRADE_FROM}"), Plant::GetNameString(theSeedTypeFrom));
-	return DisplayRepickWarningDialog(aWarning.c_str());
+	mRepickWarnings.push_back(aWarning);
 }
 
 void SeedChooserScreen::OnStartButton()
 {
+	mRepickWarnings.clear();
+
 	if (mApp->mGameMode == GAMEMODE_CHALLENGE_SEEING_STARS && !PickedPlantType(SEED_STARFRUIT))
 	{
-		if (!DisplayRepickWarningDialog(_S("[SEED_CHOOSER_SEEING_STARS_WARNING]")))
-		{
-			return;
-		}
+		mRepickWarnings.push_back(_S("[SEED_CHOOSER_SEEING_STARS_WARNING]"));
 	}
 
 	if (mApp->IsFirstTimeAdventureMode() && mBoard->mLevel == 11 && !PickedPlantType(SEED_PUFFSHROOM))
 	{
-		if (!DisplayRepickWarningDialog(_S("[SEED_CHOOSER_PUFFSHROOM_WARNING]")))
-		{
-			return;
-		}
+		mRepickWarnings.push_back(_S("[SEED_CHOOSER_PUFFSHROOM_WARNING]"));
 	}
 	if (!PickedPlantType(SEED_SUNFLOWER) && !PickedPlantType(SEED_TWINSUNFLOWER) && !PickedPlantType(SEED_SUNSHROOM) &&
 		!mBoard->mCutScene->IsSurvivalRepick() && mApp->mGameMode != GAMEMODE_CHALLENGE_LAST_STAND)
 	{
 		if (mApp->IsFirstTimeAdventureMode() && mBoard->mLevel == 11)
 		{
-			if (!DisplayRepickWarningDialog(_S("[SEED_CHOOSER_NIGHT_SUN_WARNING]")))
-			{
-				return;
-			}
+			mRepickWarnings.push_back(_S("[SEED_CHOOSER_NIGHT_SUN_WARNING]"));
 		}
-		else if (!DisplayRepickWarningDialog(_S("[SEED_CHOOSER_SUN_WARNING]")))
-		{
-			return;
-		}
+		else
+			mRepickWarnings.push_back(_S("[SEED_CHOOSER_SUN_WARNING]"));
 	}
 	if (mBoard->StageHasPool() && !PickedPlantType(SEED_LILYPAD) && !PickedPlantType(SEED_SEASHROOM) &&
 		!PickedPlantType(SEED_TANGLEKELP) && !mBoard->mCutScene->IsSurvivalRepick())
 	{
 		if (mApp->IsFirstTimeAdventureMode() && mBoard->mLevel == 21)
 		{
-			if (!DisplayRepickWarningDialog(_S("[SEED_CHOOSER_LILY_WARNING]")))
-			{
-				return;
-			}
+			mRepickWarnings.push_back(_S("[SEED_CHOOSER_LILY_WARNING]"));
 		}
-		else if (!DisplayRepickWarningDialog(_S("[SEED_CHOOSER_POOL_WARNING]")))
-		{
-			return;
-		}
+		else
+			mRepickWarnings.push_back(_S("[SEED_CHOOSER_POOL_WARNING]"));
 	}
 	if (mBoard->StageHasRoof() && !PickedPlantType(SEED_FLOWERPOT) && mApp->SeedTypeAvailable(SEED_FLOWERPOT))
 	{
-		if (!DisplayRepickWarningDialog(_S("[SEED_CHOOSER_ROOF_WARNING]")))
-		{
-			return;
-		}
+		mRepickWarnings.push_back(_S("[SEED_CHOOSER_ROOF_WARNING]"));
 	}
 
 	if (mApp->mGameMode == GAMEMODE_CHALLENGE_ART_CHALLENGE_WALLNUT && !PickedPlantType(SEED_WALLNUT))
 	{
-		if (!DisplayRepickWarningDialog(_S("[SEED_CHOOSER_ART_WALLNUT_WARNING]")))
-		{
-			return;
-		}
+		mRepickWarnings.push_back(_S("[SEED_CHOOSER_ART_WALLNUT_WARNING]"));
 	}
 	if (mApp->mGameMode == GAMEMODE_CHALLENGE_ART_CHALLENGE_SUNFLOWER &&
 		(!PickedPlantType(SEED_STARFRUIT) || !PickedPlantType(SEED_UMBRELLA) || !PickedPlantType(SEED_WALLNUT)))
 	{
-		if (!DisplayRepickWarningDialog(_S("[SEED_CHOOSER_ART_2_WARNING]")))
-		{
-			return;
-		}
+		mRepickWarnings.push_back(_S("[SEED_CHOOSER_ART_2_WARNING]"));
 	}
 
 	if (FlyersAreComming() && !FlyProtectionCurrentlyPlanted() && !PickedPlantType(SEED_CATTAIL) &&
 		!PickedPlantType(SEED_CACTUS) && !PickedPlantType(SEED_BLOVER))
 	{
-		if (!DisplayRepickWarningDialog(_S("[SEED_CHOOSER_FLYER_WARNING]")))
-		{
-			return;
-		}
+		mRepickWarnings.push_back(_S("[SEED_CHOOSER_FLYER_WARNING]"));
 	}
 
-	if (!CheckSeedUpgrade(SEED_GATLINGPEA, SEED_REPEATER) || !CheckSeedUpgrade(SEED_WINTERMELON, SEED_MELONPULT) ||
-		!CheckSeedUpgrade(SEED_TWINSUNFLOWER, SEED_SUNFLOWER) || !CheckSeedUpgrade(SEED_SPIKEROCK, SEED_SPIKEWEED) ||
-		!CheckSeedUpgrade(SEED_COBCANNON, SEED_KERNELPULT) || !CheckSeedUpgrade(SEED_GOLD_MAGNET, SEED_MAGNETSHROOM) ||
-		!CheckSeedUpgrade(SEED_GLOOMSHROOM, SEED_FUMESHROOM) || !CheckSeedUpgrade(SEED_CATTAIL, SEED_LILYPAD))
-		return;
+	CheckSeedUpgrade(SEED_GATLINGPEA, SEED_REPEATER);
+	CheckSeedUpgrade(SEED_WINTERMELON, SEED_MELONPULT);
+	CheckSeedUpgrade(SEED_TWINSUNFLOWER, SEED_SUNFLOWER);
+	CheckSeedUpgrade(SEED_SPIKEROCK, SEED_SPIKEWEED);
+	CheckSeedUpgrade(SEED_COBCANNON, SEED_KERNELPULT);
+	CheckSeedUpgrade(SEED_GOLD_MAGNET, SEED_MAGNETSHROOM);
+	CheckSeedUpgrade(SEED_GLOOMSHROOM, SEED_FUMESHROOM);
+	CheckSeedUpgrade(SEED_CATTAIL, SEED_LILYPAD);
 
-	CloseSeedChooser();
+	ShowRepickWarnings();
 }
 
 void SeedChooserScreen::PickRandomSeeds()
@@ -745,21 +734,23 @@ void SeedChooserScreen::ButtonDepress(int theId)
 	}
 	else if (theId == SeedChooserScreen::SeedChooserScreen_Almanac)
 	{
-		mApp->DoAlmanacDialog()->WaitForResult(true);
-		mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
+		mApp->DoAlmanacDialog()->WaitForResult(
+			[anApp = mApp](int) { anApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS); });
 	}
 	else if (theId == SeedChooserScreen::SeedChooserScreen_Store)
 	{
 		StoreScreen* aStore = mApp->ShowStoreScreen();
 		aStore->mBackButton->SetLabel(_S("[STORE_BACK_TO_GAME]"));
-		aStore->WaitForResult();
-		if (aStore->mGoToTreeNow)
+		aStore->WaitForResult([anApp = mApp, aStore](int)
 		{
-			mApp->KillBoard();
-			mApp->PreNewGame(GAMEMODE_TREE_OF_WISDOM, false);
-		}
-		else
-			mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
+			if (aStore->mGoToTreeNow)
+			{
+				anApp->KillBoard();
+				anApp->PreNewGame(GAMEMODE_TREE_OF_WISDOM, false);
+			}
+			else
+				anApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
+		});
 	}
 	else if (theId == SeedChooserScreen::SeedChooserScreen_Menu)
 	{
@@ -1056,8 +1047,8 @@ void SeedChooserScreen::MouseDown(int x, int y, int theClickCount)
 				aZombie->mZombieType != ZOMBIE_REDEYE_GARGANTUAR)
 			{
 				mApp->PlaySample(Sexy::SOUND_TAP);
-				mApp->DoAlmanacDialog(SEED_NONE, aZombie->mZombieType)->WaitForResult(true);
-				mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS);
+				mApp->DoAlmanacDialog(SEED_NONE, aZombie->mZombieType)->WaitForResult(
+					[anApp = mApp](int) { anApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_CHOOSE_YOUR_SEEDS); });
 				return;
 			}
 		}
@@ -1068,18 +1059,13 @@ void SeedChooserScreen::MouseDown(int x, int y, int theClickCount)
 			if (SeedNotAllowedDuringTrial(aSeedType))
 			{
 				mApp->PlaySample(Sexy::SOUND_TAP);
-				if (mApp->LawnMessageBox(DIALOG_MESSAGE, _S("[GET_FULL_VERSION_TITLE]"), _S("[GET_FULL_VERSION_BODY]"),
+				mApp->LawnMessageBox(DIALOG_MESSAGE, _S("[GET_FULL_VERSION_TITLE]"), _S("[GET_FULL_VERSION_BODY]"),
 					_S("[GET_FULL_VERSION_YES_BUTTON]"), _S("[GET_FULL_VERSION_NO_BUTTON]"),
-					Dialog::BUTTONS_YES_NO) == Dialog::ID_YES)
-				{
-#if SEXY_USE_DRM
-					if (mApp->mDRM)
+					Dialog::BUTTONS_YES_NO, [anApp = mApp](int theResult)
 					{
-						mApp->mDRM->BuyGame();
-					}
-#endif
-					mApp->DoBackToMain();
-				}
+						if (theResult == Dialog::ID_YES)
+							anApp->DoBackToMain();
+					});
 			}
 			else
 			{

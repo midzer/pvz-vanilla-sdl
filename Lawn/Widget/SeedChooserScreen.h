@@ -72,6 +72,7 @@ public:
 	int mLastMouseY;
 	SeedChooserState mChooseState;
 	int mViewLawnTime;
+	std::list<SexyString> mRepickWarnings;
 
 public:
 	SeedChooserScreen();
@@ -92,10 +93,10 @@ public:
 	void LandFlyingSeed(ChosenSeed& theChosenSeed);
 	void UpdateCursor();
 	virtual void Update();
-	bool DisplayRepickWarningDialog(const SexyChar* theMessage);
+	void ShowRepickWarnings();
 	bool FlyersAreComming();
 	bool FlyProtectionCurrentlyPlanted();
-	bool CheckSeedUpgrade(SeedType theSeedTypeTo, SeedType theSeedTypeFrom);
+	void CheckSeedUpgrade(SeedType theSeedTypeTo, SeedType theSeedTypeFrom);
 	void OnStartButton();
 	void PickRandomSeeds();
 	virtual void ButtonDepress(int theId);

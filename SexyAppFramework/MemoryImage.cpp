@@ -2,9 +2,8 @@
 
 #include "SexyAppBase.h"
 #include "Graphics.h"
-#include "NativeDisplay.h"
+#include "GLInterface.h"
 #include "Debug.h"
-#include "Quantize.h"
 #include "PerfTimer.h"
 #include "SWTri.h"
 
@@ -12,13 +11,7 @@
 
 using namespace Sexy;
 
-#ifdef OPTIMIZE_SOFTWARE_DRAWING
-bool gOptimizeSoftwareDrawing = false;
-#endif
 
-
-// Disable macro redefinition warning
-#pragma warning(disable:4005)
 
 MemoryImage::MemoryImage()
 {	
@@ -35,36 +28,23 @@ MemoryImage::MemoryImage(SexyAppBase* theApp)
 
 MemoryImage::MemoryImage(const MemoryImage& theMemoryImage) :
 	Image(theMemoryImage),
-	mApp(theMemoryImage.mApp),
-	mHasAlpha(theMemoryImage.mHasAlpha),
+	mBitsChangedCount(theMemoryImage.mBitsChangedCount),
+	mD3DData(NULL),
+	mRenderFlags(theMemoryImage.mRenderFlags),
+	mForcedMode(theMemoryImage.mForcedMode),
 	mHasTrans(theMemoryImage.mHasTrans),
-	mBitsChanged(theMemoryImage.mBitsChanged),
+	mHasAlpha(theMemoryImage.mHasAlpha),
 	mIsVolatile(theMemoryImage.mIsVolatile),
 	mPurgeBits(theMemoryImage.mPurgeBits),
-	mWantPal(theMemoryImage.mWantPal),
-	mD3DFlags(theMemoryImage.mD3DFlags),
-	mBitsChangedCount(theMemoryImage.mBitsChangedCount),
-	mD3DData(NULL)
+	mRLAlphaData(NULL),
+	mBitsChanged(theMemoryImage.mBitsChanged),
+	mApp(theMemoryImage.mApp)
 {
-	bool deleteBits = false;
-
 	MemoryImage* aNonConstMemoryImage = (MemoryImage*) &theMemoryImage;
+	bool deleteBits = theMemoryImage.mBits == NULL;	// the bits were purged and only live in the texture
 
-	if ((theMemoryImage.mBits == NULL) && (theMemoryImage.mColorTable == NULL))
-	{
-		// Must be a DDImage with only a DDSurface
-		aNonConstMemoryImage->GetBits();
-		deleteBits = true;
-	}
-
-	if (theMemoryImage.mBits != NULL)
-	{
-		mBits = new ulong[mWidth*mHeight + 1];
-		mBits[mWidth*mHeight] = MEMORYCHECK_ID;
-		memcpy(mBits, theMemoryImage.mBits, (mWidth*mHeight + 1)*sizeof(ulong));
-	}
-	else
-		mBits = NULL;
+	mBits = new uint32_t[mWidth*mHeight];
+	memcpy(mBits, aNonConstMemoryImage->GetBits(), mWidth*mHeight*sizeof(uint32_t));
 
 	if (deleteBits)
 	{
@@ -73,55 +53,6 @@ MemoryImage::MemoryImage(const MemoryImage& theMemoryImage) :
 		aNonConstMemoryImage->mBits = NULL;
 	}
 
-	if (theMemoryImage.mColorTable != NULL)
-	{
-		mColorTable = new ulong[256];
-		memcpy(mColorTable, theMemoryImage.mColorTable, 256*sizeof(ulong));
-	}
-	else
-		mColorTable = NULL;
-
-	if (theMemoryImage.mColorIndices != NULL)
-	{
-		mColorIndices = new uchar[mWidth*mHeight];
-		memcpy(mColorIndices, theMemoryImage.mColorIndices, mWidth*mHeight*sizeof(uchar));
-	}
-	else
-		mColorIndices = NULL;
-
-	if (theMemoryImage.mNativeAlphaData != NULL)
-	{
-		if (theMemoryImage.mColorTable == NULL)
-		{
-			mNativeAlphaData = new ulong[mWidth*mHeight];
-			memcpy(mNativeAlphaData, theMemoryImage.mNativeAlphaData, mWidth*mHeight*sizeof(ulong));
-		}
-		else
-		{
-			mNativeAlphaData = new ulong[256];
-			memcpy(mNativeAlphaData, theMemoryImage.mNativeAlphaData, 256*sizeof(ulong));
-		}
-	}
-	else
-		mNativeAlphaData = NULL;
-
-	if (theMemoryImage.mRLAlphaData != NULL)
-	{
-		mRLAlphaData = new uchar[mWidth*mHeight];
-		memcpy(mRLAlphaData, theMemoryImage.mRLAlphaData, mWidth*mHeight);
-	}
-	else
-		mRLAlphaData = NULL;
-
-	if (theMemoryImage.mRLAdditiveData != NULL)
-	{
-		mRLAdditiveData = new uchar[mWidth*mHeight];
-		memcpy(mRLAdditiveData, theMemoryImage.mRLAdditiveData, mWidth*mHeight);
-	}
-	else
-		mRLAdditiveData = NULL;	
-
-	mApp->AddMemoryImage(this);
 }
 
 MemoryImage::~MemoryImage()
@@ -129,22 +60,14 @@ MemoryImage::~MemoryImage()
 	mApp->RemoveMemoryImage(this);
 	
 	delete [] mBits;
-	delete [] mNativeAlphaData;	
 	delete [] mRLAlphaData;
-	delete [] mRLAdditiveData;
-	delete [] mColorIndices;
-	delete [] mColorTable;
 }
 
 void MemoryImage::Init()
 {
 	mBits = NULL;
-	mColorTable = NULL;
-	mColorIndices = NULL;
 
-	mNativeAlphaData = NULL;
 	mRLAlphaData = NULL;
-	mRLAdditiveData = NULL;
 	mHasTrans = false;
 	mHasAlpha = false;	
 	mBitsChanged = false;
@@ -152,13 +75,11 @@ void MemoryImage::Init()
 	mIsVolatile = false;
 
 	mD3DData = NULL;
-	mD3DFlags = 0;
+	mRenderFlags = 0;
 	mBitsChangedCount = 0;
 
 	mPurgeBits = false;
-	mWantPal = false;
 
-	mApp->AddMemoryImage(this);
 }
 
 void MemoryImage::BitsChanged()
@@ -166,20 +87,8 @@ void MemoryImage::BitsChanged()
 	mBitsChanged = true;
 	mBitsChangedCount++;
 
-	delete [] mNativeAlphaData;
-	mNativeAlphaData = NULL;
-
 	delete [] mRLAlphaData;
 	mRLAlphaData = NULL;
-
-	delete [] mRLAdditiveData;
-	mRLAdditiveData = NULL;
-
-	// Verify secret value at end to protect against overwrite
-	if (mBits != NULL)
-	{
-		DBG_ASSERTE(mBits[mWidth*mHeight] == MEMORYCHECK_ID);
-	}
 }
 
 void MemoryImage::NormalDrawLine(double theStartX, double theStartY, double theEndX, double theEndY, const Color& theColor)
@@ -189,20 +98,20 @@ void MemoryImage::NormalDrawLine(double theStartX, double theStartY, double theE
 	double aMaxX = max(theStartX, theEndX);
 	double aMaxY = max(theStartY, theEndY);
 
-	ulong aRMask = 0xFF0000;
-	ulong aGMask = 0x00FF00;
-	ulong aBMask = 0x0000FF;
-	ulong aRRoundAdd = aRMask >> 1;
-	ulong aGRoundAdd = aGMask >> 1;
-	ulong aBRoundAdd = aBMask >> 1;
+	uint32_t aRMask = 0xFF0000;
+	uint32_t aGMask = 0x00FF00;
+	uint32_t aBMask = 0x0000FF;
+	uint32_t aRRoundAdd = aRMask >> 1;
+	uint32_t aGRoundAdd = aGMask >> 1;
+	uint32_t aBRoundAdd = aBMask >> 1;
 	
-	DWORD *aSurface = GetBits();
+	uint32_t *aSurface = GetBits();
 
 	if (true)//(mLockedSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 32)
 	{
 		if (theColor.mAlpha == 255)
 		{
-			ulong aColor = 0xFF000000 | 
+			uint32_t aColor = 0xFF000000 | 
 				((((theColor.mRed * aRMask) + aRRoundAdd) >> 8) & aRMask) |
 				((((theColor.mGreen * aGMask) + aGRoundAdd) >> 8) & aGMask) |
 				((((theColor.mBlue * aBMask) + aBRoundAdd) >> 8) & aBMask);
@@ -217,7 +126,7 @@ void MemoryImage::NormalDrawLine(double theStartX, double theStartY, double theE
 			int aRowWidth = mWidth;
 			int aRowAdd = aRowWidth;;
 
-			if (abs(dv) < abs(dh))
+			if (fabs(dv) < fabs(dh))
 			{
 				// Mostly horizontal
 				if (dh < 0)
@@ -238,7 +147,7 @@ void MemoryImage::NormalDrawLine(double theStartX, double theStartY, double theE
 					aRowAdd = -aRowAdd;
 				}
 
-				ulong* aDestPixels = ((ulong*) aSurface) + ((int) theStartY * aRowWidth) + (int) theStartX;
+				uint32_t* aDestPixels = ((uint32_t*) aSurface) + ((int) theStartY * aRowWidth) + (int) theStartX;
 				*aDestPixels = aColor;
 				aDestPixels++;
 
@@ -292,7 +201,7 @@ void MemoryImage::NormalDrawLine(double theStartX, double theStartY, double theE
 					inc = -1;
 				}
 
-				ulong* aDestPixels = ((ulong*) aSurface) + ((int) theStartY * aRowWidth) + (int) theStartX;
+				uint32_t* aDestPixels = ((uint32_t*) aSurface) + ((int) theStartY * aRowWidth) + (int) theStartX;
 				*aDestPixels = aColor;
 				aDestPixels += aRowAdd;
 
@@ -329,7 +238,7 @@ void MemoryImage::NormalDrawLine(double theStartX, double theStartY, double theE
 		}
 		else
 		{
-			ulong src = 0xFF000000 | 
+			uint32_t src = 0xFF000000 | 
 				((((((theColor.mRed * theColor.mAlpha + 0x80) >> 8) * aRMask) + aRRoundAdd) >> 8) & aRMask) |
 				((((((theColor.mGreen * theColor.mAlpha + 0x80) >> 8) * aGMask) + aGRoundAdd) >> 8) & aGMask) |
 				((((((theColor.mBlue * theColor.mAlpha + 0x80) >> 8) * aBMask) + aBRoundAdd) >> 8) & aBMask);
@@ -345,7 +254,7 @@ void MemoryImage::NormalDrawLine(double theStartX, double theStartY, double theE
 			int aRowWidth = mWidth;
 			int aRowAdd = aRowWidth;
 
-			if (abs(dv) < abs(dh))
+			if (fabs(dv) < fabs(dh))
 			{
 				// Mostly horizontal
 				if (dh < 0)
@@ -366,8 +275,8 @@ void MemoryImage::NormalDrawLine(double theStartX, double theStartY, double theE
 					aRowAdd = -aRowAdd;
 				}
 
-				ulong* aDestPixels = ((ulong*) aSurface) + ((int) theStartY * aRowWidth) + (int) theStartX;
-				ulong dest = *aDestPixels;
+				uint32_t* aDestPixels = ((uint32_t*) aSurface) + ((int) theStartY * aRowWidth) + (int) theStartX;
+				uint32_t dest = *aDestPixels;
 				*(aDestPixels++) = src + 
 					(((((dest & aRMask) * oma) + aRRoundAdd) >> 8) & aRMask) +
 					(((((dest & aGMask) * oma) + aGRoundAdd) >> 8) & aGMask) +
@@ -426,8 +335,8 @@ void MemoryImage::NormalDrawLine(double theStartX, double theStartY, double theE
 					inc = -1;
 				}
 
-				ulong* aDestPixels = ((ulong*) aSurface) + ((int) theStartY * aRowWidth) + (int) theStartX;
-				ulong dest = *aDestPixels;
+				uint32_t* aDestPixels = ((uint32_t*) aSurface) + ((int) theStartY * aRowWidth) + (int) theStartX;
+				uint32_t dest = *aDestPixels;
 				*aDestPixels = src + 
 					(((((dest & aRMask) * oma) + aRRoundAdd) >> 8) & aRMask) +
 					(((((dest & aGMask) * oma) + aGRoundAdd) >> 8) & aGMask) +
@@ -479,25 +388,25 @@ void MemoryImage::AdditiveDrawLine(double theStartX, double theStartY, double th
 	double aMaxX = max(theStartX, theEndX);
 	double aMaxY = max(theStartY, theEndY);
 
-	ulong aRMask = 0xFF0000;
-	ulong aGMask = 0x00FF00;
-	ulong aBMask = 0x0000FF;
+	uint32_t aRMask = 0xFF0000;
+	uint32_t aGMask = 0x00FF00;
+	uint32_t aBMask = 0x0000FF;
 	int aRedShift = 16;
 	int aGreenShift = 8;
 	int aBlueShift = 0;
 
-	ulong aRRoundAdd = aRMask >> 1;
-	ulong aGRoundAdd = aGMask >> 1;
-	ulong aBRoundAdd = aBMask >> 1;
+	uint32_t aRRoundAdd = aRMask >> 1;
+	uint32_t aGRoundAdd = aGMask >> 1;
+	uint32_t aBRoundAdd = aBMask >> 1;
 
 	uchar* aMaxTable = mApp->mAdd8BitMaxTable;
-	DWORD *aSurface = GetBits();
+	uint32_t *aSurface = GetBits();
 	
 	if (true)//(mLockedSurfaceDesc.ddpfPixelFormat.dwRGBBitCount == 32)
 	{
-		ulong rc = ((theColor.mRed * theColor.mAlpha) / 255);
-		ulong gc = ((theColor.mGreen * theColor.mAlpha) / 255);
-		ulong bc = ((theColor.mBlue * theColor.mAlpha) / 255);
+		uint32_t rc = ((theColor.mRed * theColor.mAlpha) / 255);
+		uint32_t gc = ((theColor.mGreen * theColor.mAlpha) / 255);
+		uint32_t bc = ((theColor.mBlue * theColor.mAlpha) / 255);
 
 		double dv = theEndY - theStartY;
 		double dh = theEndX - theStartX;
@@ -509,7 +418,7 @@ void MemoryImage::AdditiveDrawLine(double theStartX, double theStartY, double th
 		int aRowWidth = mWidth;
 		int aRowAdd = aRowWidth;
 
-		if (abs(dv) < abs(dh))
+		if (fabs(dv) < fabs(dh))
 		{
 			// Mostly horizontal
 			if (dh < 0)
@@ -531,8 +440,8 @@ void MemoryImage::AdditiveDrawLine(double theStartX, double theStartY, double th
 				aRowAdd = -aRowAdd;
 			}
 
-			ulong* aDestPixels = ((ulong*) aSurface) + ((int) theStartY * aRowWidth) + (int) theStartX;
-			ulong dest = *aDestPixels;
+			uint32_t* aDestPixels = ((uint32_t*) aSurface) + ((int) theStartY * aRowWidth) + (int) theStartX;
+			uint32_t dest = *aDestPixels;
 
 			int r = aMaxTable[((dest & aRMask) >> aRedShift) + rc];
 			int g = aMaxTable[((dest & aGMask) >> aGreenShift) + gc];
@@ -601,9 +510,9 @@ void MemoryImage::AdditiveDrawLine(double theStartX, double theStartY, double th
 				inc = -1;
 			}
 
-			ulong* aDestPixels = ((ulong*) aSurface) + ((int) theStartY * mWidth) + (int) theStartX;
+			uint32_t* aDestPixels = ((uint32_t*) aSurface) + ((int) theStartY * mWidth) + (int) theStartX;
 			
-			ulong dest = *aDestPixels;
+			uint32_t dest = *aDestPixels;
 
 			int r = aMaxTable[((dest & aRMask) >> aRedShift) + rc];
 			int g = aMaxTable[((dest & aGMask) >> aGreenShift) + gc];
@@ -692,8 +601,8 @@ void MemoryImage::DrawLine(double theStartX, double theStartY, double theEndX, d
 
 void MemoryImage::NormalDrawLineAA(double theStartX, double theStartY, double theEndX, double theEndY, const Color& theColor)
 {
-	ulong* aBits = GetBits();
-	ulong color = theColor.ToInt();
+	uint32_t* aBits = GetBits();
+	uint32_t color = theColor.ToInt();
 
 	int aX0 = (int)theStartX, aX1 = (int)theEndX;
 	int aY0 = (int)theStartY, aY1 = (int)theEndY;
@@ -721,7 +630,7 @@ void MemoryImage::NormalDrawLineAA(double theStartX, double theStartY, double th
 
 	if (theColor.mAlpha != 255)
 	{
-		#define PIXEL_TYPE				ulong
+		#define PIXEL_TYPE				uint32_t
 		#define CALC_WEIGHT_A(w)		(((w) * (theColor.mAlpha+1)) >> 8)
 		#define BLEND_PIXEL(p) \
 		{\
@@ -744,7 +653,7 @@ void MemoryImage::NormalDrawLineAA(double theStartX, double theStartY, double th
 	}
 	else
 	{
-		#define PIXEL_TYPE				ulong
+		#define PIXEL_TYPE				uint32_t
 		#define CALC_WEIGHT_A(w)		(w)
 		#define BLEND_PIXEL(p) \
 		{\
@@ -809,9 +718,6 @@ void MemoryImage::DrawLineAA(double theStartX, double theStartY, double theEndX,
 
 void MemoryImage::CommitBits()
 {
-	//if (gDebug)
-	//	mApp->CopyToClipboard("+MemoryImage::CommitBits");
-	
 	if ((mBitsChanged) && (!mForcedMode))
 	{			
 		// Analyze 
@@ -821,25 +727,7 @@ void MemoryImage::CommitBits()
 			mHasAlpha = false;
 			
 			int aSize = mWidth*mHeight;
-			ulong* ptr = mBits;
-			
-			for (int i = 0; i < aSize; i++)
-			{
-				uchar anAlpha = (uchar) (*ptr++ >> 24);
-
-				if (anAlpha == 0)
-					mHasTrans = true;
-				else if (anAlpha != 255)
-					mHasAlpha = true;
-			}
-		}
-		else if (mColorTable != NULL)
-		{
-			mHasTrans = false;
-			mHasAlpha = false;
-			
-			int aSize = 256;
-			ulong* ptr = mColorTable;
+			uint32_t* ptr = mBits;
 			
 			for (int i = 0; i < aSize; i++)
 			{
@@ -860,8 +748,6 @@ void MemoryImage::CommitBits()
 		mBitsChanged = false;
 	}
 
-	//if (gDebug)
-	//	mApp->CopyToClipboard("-MemoryImage::CommitBits");
 }
 
 void MemoryImage::SetImageMode(bool hasTrans, bool hasAlpha)
@@ -876,83 +762,6 @@ void MemoryImage::SetVolatile(bool isVolatile)
 	mIsVolatile = isVolatile;
 }
 
-void* MemoryImage::GetNativeAlphaData(NativeDisplay *theDisplay)
-{
-	if (mNativeAlphaData != NULL)
-		return mNativeAlphaData;
-
-	CommitBits();
-
-	const int rRightShift = 16 + (8-theDisplay->mRedBits);
-	const int gRightShift = 8 + (8-theDisplay->mGreenBits);
-	const int bRightShift = 0 + (8-theDisplay->mBlueBits);
-
-	const int rLeftShift = theDisplay->mRedShift;
-	const int gLeftShift = theDisplay->mGreenShift;
-	const int bLeftShift = theDisplay->mBlueShift;
-
-	const int rMask = theDisplay->mRedMask;
-	const int gMask = theDisplay->mGreenMask;
-	const int bMask = theDisplay->mBlueMask;
-
-	if (mColorTable == NULL)
-	{
-		ulong* aSrcPtr = GetBits();
-
-		ulong* anAlphaData = new ulong[mWidth*mHeight];	
-
-		ulong* aDestPtr = anAlphaData;
-		int aSize = mWidth*mHeight;
-		for (int i = 0; i < aSize; i++)
-		{
-			ulong val = *(aSrcPtr++);
-
-			int anAlpha = val >> 24;			
-
-			ulong r = ((val & 0xFF0000) * (anAlpha+1)) >> 8;
-			ulong g = ((val & 0x00FF00) * (anAlpha+1)) >> 8;
-			ulong b = ((val & 0x0000FF) * (anAlpha+1)) >> 8;
-
-			*(aDestPtr++) =
-				(((r >> rRightShift) << rLeftShift) & rMask) |
-				(((g >> gRightShift) << gLeftShift) & gMask) |
-				(((b >> bRightShift) << bLeftShift) & bMask) |
-				(anAlpha << 24);
-		}
-		
-		mNativeAlphaData = anAlphaData;	
-	}
-	else
-	{
-		ulong* aSrcPtr = mColorTable;		
-
-		ulong* anAlphaData = new ulong[256];
-		
-		for (int i = 0; i < 256; i++)
-		{
-			ulong val = *(aSrcPtr++);
-
-			int anAlpha = val >> 24;
-
-			ulong r = ((val & 0xFF0000) * (anAlpha+1)) >> 8;
-			ulong g = ((val & 0x00FF00) * (anAlpha+1)) >> 8;
-			ulong b = ((val & 0x0000FF) * (anAlpha+1)) >> 8;
-
-			anAlphaData[i] =
-				(((r >> rRightShift) << rLeftShift) & rMask) |
-				(((g >> gRightShift) << gLeftShift) & gMask) |
-				(((b >> bRightShift) << bLeftShift) & bMask) |
-				(anAlpha << 24);
-		}
-		
-		
-		mNativeAlphaData = anAlphaData;	
-	}
-
-	return mNativeAlphaData;
-}
-
-
 uchar* MemoryImage::GetRLAlphaData()
 {
 	CommitBits();
@@ -960,198 +769,34 @@ uchar* MemoryImage::GetRLAlphaData()
 	if (mRLAlphaData == NULL)
 	{		
 		mRLAlphaData = new uchar[mWidth*mHeight];
+		uint32_t* aSrcPtr = GetBits();
 
-		if (mColorTable == NULL)
-		{
-			ulong* aSrcPtr;
-			if (mNativeAlphaData != NULL)
-				aSrcPtr = (ulong*) mNativeAlphaData;
-			else
-				aSrcPtr = GetBits();
+		#define NEXT_SRC_COLOR (*(aSrcPtr++))
 
-			#define NEXT_SRC_COLOR (*(aSrcPtr++))
+		#include "MI_GetRLAlphaData.inc"
 
-			#include "MI_GetRLAlphaData.inc"
-
-			#undef NEXT_SRC_COLOR
-		}
-		else
-		{
-			uchar* aSrcPtr = mColorIndices;
-			ulong* aColorTable = mColorTable;
-
-			#define NEXT_SRC_COLOR (aColorTable[*(aSrcPtr++)])
-
-			#include "MI_GetRLAlphaData.inc"
-
-			#undef NEXT_SRC_COLOR
-		}
+		#undef NEXT_SRC_COLOR
 	}
 
 	return mRLAlphaData;
 }
 
-uchar* MemoryImage::GetRLAdditiveData(NativeDisplay *theNative)
-{
-	if (mRLAdditiveData == NULL)
-	{
-		if (mColorTable == NULL)
-		{
-			ulong* aBits = (ulong*) GetNativeAlphaData(theNative);
-
-			mRLAdditiveData = new uchar[mWidth*mHeight];
-
-			uchar* aWPtr = mRLAdditiveData;
-			ulong* aRPtr = aBits;
-
-			if (mWidth==1)
-			{
-				memset(aWPtr,1,mHeight);
-			}
-			else
-			{
-				for (int aRow = 0; aRow < mHeight; aRow++)			
-				{
-					int aRCount = 1;
-					int aRLCount = 1;
-					
-					int aLastAClass = (((*aRPtr++) & 0xFFFFFF) != 0) ? 1 : 0;
-
-					while (aRCount < mWidth)
-					{
-						aRCount++;				
-
-						int aThisAClass = (((*aRPtr++) & 0xFFFFFF) != 0) ? 1 : 0;				
-
-						if ((aThisAClass != aLastAClass) || (aRCount == mWidth))
-						{
-							if (aThisAClass == aLastAClass)
-								aRLCount++;
-
-							for (int i = aRLCount; i > 0; i--)
-							{
-								if (i >= 255)
-									*aWPtr++ = 255;
-								else
-									*aWPtr++ = i;
-							}					
-
-							if ((aRCount == mWidth) && (aThisAClass != aLastAClass))
-								*aWPtr++ = 1;
-
-							aLastAClass = aThisAClass;
-							aRLCount = 1;
-						}
-						else
-						{
-							aRLCount++;
-						}
-					}
-				}
-			}
-		}
-		else
-		{
-			ulong* aNativeColorTable = (ulong*) GetNativeAlphaData(theNative);
-
-			mRLAdditiveData = new uchar[mWidth*mHeight];
-
-			uchar* aWPtr = mRLAdditiveData;
-			uchar* aRPtr = mColorIndices;
-
-			if (mWidth==1)
-			{
-				memset(aWPtr,1,mHeight);
-			}
-			else
-			{
-				for (int aRow = 0; aRow < mHeight; aRow++)			
-				{
-					int aRCount = 1;
-					int aRLCount = 1;
-					
-					int aLastAClass = (((aNativeColorTable[*aRPtr++]) & 0xFFFFFF) != 0) ? 1 : 0;
-
-					while (aRCount < mWidth)
-					{
-						aRCount++;				
-
-						int aThisAClass = (((aNativeColorTable[*aRPtr++]) & 0xFFFFFF) != 0) ? 1 : 0;				
-
-						if ((aThisAClass != aLastAClass) || (aRCount == mWidth))
-						{
-							if (aThisAClass == aLastAClass)
-								aRLCount++;
-
-							for (int i = aRLCount; i > 0; i--)
-							{
-								if (i >= 255)
-									*aWPtr++ = 255;
-								else
-									*aWPtr++ = i;
-							}					
-
-							if ((aRCount == mWidth) && (aThisAClass != aLastAClass))
-								*aWPtr++ = 1;
-
-							aLastAClass = aThisAClass;
-							aRLCount = 1;
-						}
-						else
-						{
-							aRLCount++;
-						}
-					}
-				}
-			}
-		}
-	}
-
-	return mRLAdditiveData;
-}
-
+// Drops the copy of the pixels in main memory. Without a texture yet, that happens once it has been created.
 void MemoryImage::PurgeBits()
 {
 	mPurgeBits = true;
 
-	if (mApp->Is3DAccelerated())
-	{
-		// Due to potential D3D threading issues we have to defer the texture creation
-		//  and therefore the actual purging
-		if (mD3DData == NULL)
-			return;
-	}
-	else
-	{
-		if ((mBits == NULL) && (mColorIndices == NULL))
-			return;
-		
-		GetNativeAlphaData(gSexyAppBase->mDDInterface);		
-	}		
+	if (mD3DData == NULL)
+		return;
 	
 	delete [] mBits;
 	mBits = NULL;
-	
-	if (mD3DData != NULL)
-	{
-		delete [] mColorIndices;
-		mColorIndices = NULL;
-
-		delete [] mColorTable;
-		mColorTable = NULL;
-	}	
 }
 
 void MemoryImage::DeleteSWBuffers()
 {
-	if ((mBits == NULL) && (mColorIndices == NULL))
+	if (mBits == NULL)
 		GetBits();
-	
-	delete [] mNativeAlphaData;
-	mNativeAlphaData = NULL;
-
-	delete [] mRLAdditiveData;
-	mRLAdditiveData = NULL;
 
 	delete [] mRLAlphaData;
 	mRLAlphaData = NULL;
@@ -1159,7 +804,7 @@ void MemoryImage::DeleteSWBuffers()
 
 void MemoryImage::Delete3DBuffers()
 {
-	mApp->Remove3DData(this);
+	mApp->RemoveMemoryImage(this);
 }
 
 void MemoryImage::DeleteExtraBuffers()
@@ -1168,52 +813,32 @@ void MemoryImage::DeleteExtraBuffers()
 	Delete3DBuffers();
 }
 
-void MemoryImage::ReInit()
-{
-	// Fix any un-palletizing
-	if (mWantPal)
-		Palletize();
-			
-	if (mPurgeBits)
-		PurgeBits();
-}
-
-void MemoryImage::DeleteNativeData()
-{
-	if ((mBits == NULL) && (mColorIndices == NULL))
-		GetBits(); // We need to keep the bits around
-	
-	delete [] mNativeAlphaData;
-	mNativeAlphaData = NULL;
-
-	delete [] mRLAdditiveData;
-	mRLAdditiveData = NULL;	
-}
-
-void MemoryImage::SetBits(ulong* theBits, int theWidth, int theHeight, bool commitBits)
+void MemoryImage::SetBits(uint32_t* theBits, int theWidth, int theHeight, bool commitBits)
 {	
 	if (theBits != mBits)
 	{
-		delete [] mColorIndices;
-		mColorIndices = NULL;
-
-		delete [] mColorTable;
-		mColorTable = NULL;
-
-		if (theWidth != mWidth || theHeight != mHeight)
+		if (mBits == NULL || theWidth != mWidth || theHeight != mHeight)
 		{
 			delete [] mBits;
-			mBits = new ulong[theWidth*theHeight + 1];
+			mBits = new uint32_t[theWidth*theHeight];
 			mWidth = theWidth;
 			mHeight = theHeight;
 		}
-		memcpy(mBits, theBits, mWidth*mHeight*sizeof(ulong));
-		mBits[mWidth*mHeight] = MEMORYCHECK_ID;
+		memcpy(mBits, theBits, mWidth*mHeight*sizeof(uint32_t));
 
 		BitsChanged();
 		if (commitBits)
 			CommitBits();
 	}
+}
+
+void MemoryImage::TakeBits(uint32_t* theBits, int theWidth, int theHeight)
+{
+	delete [] mBits;
+	mBits = theBits;
+	mWidth = theWidth;
+	mHeight = theHeight;
+	BitsChanged();
 }
 
 void MemoryImage::Create(int theWidth, int theHeight)
@@ -1231,62 +856,15 @@ void MemoryImage::Create(int theWidth, int theHeight)
 	BitsChanged();	
 }
 
-ulong* MemoryImage::GetBits()
+uint32_t* MemoryImage::GetBits()
 {
 	if (mBits == NULL)
 	{
 		int aSize = mWidth*mHeight;
+		mBits = new uint32_t[aSize];
 
-		mBits = new ulong[aSize+1];		
-		mBits[aSize] = MEMORYCHECK_ID;		
-
-		if (mColorTable != NULL)
-		{
-			for (int i = 0; i < aSize; i++)
-				mBits[i] = mColorTable[mColorIndices[i]];
-
-			delete [] mColorIndices;
-			mColorIndices = NULL;
-
-			delete [] mColorTable;
-			mColorTable = NULL;
-
-			delete [] mNativeAlphaData;
-			mNativeAlphaData = NULL;
-		}
-		else if (mNativeAlphaData != NULL)
-		{
-			NativeDisplay* aDisplay = gSexyAppBase->mDDInterface;
-
-			const int rMask = aDisplay->mRedMask;
-			const int gMask = aDisplay->mGreenMask;
-			const int bMask = aDisplay->mBlueMask;
-
-			const int rLeftShift = aDisplay->mRedShift + (aDisplay->mRedBits);
-			const int gLeftShift = aDisplay->mGreenShift + (aDisplay->mGreenBits);
-			const int bLeftShift = aDisplay->mBlueShift + (aDisplay->mBlueBits);			
-
-			ulong* aDestPtr = mBits;
-			ulong* aSrcPtr = mNativeAlphaData;
-
-			int aSize = mWidth*mHeight;
-			for (int i = 0; i < aSize; i++)
-			{
-				ulong val = *(aSrcPtr++);
-
-				int anAlpha = val >> 24;			
-
-				ulong r = (((((val & rMask) << 8) / (anAlpha+1)) & rMask) << 8) >> rLeftShift;
-				ulong g = (((((val & gMask) << 8) / (anAlpha+1)) & gMask) << 8) >> gLeftShift;
-				ulong b = (((((val & bMask) << 8) / (anAlpha+1)) & bMask) << 8) >> bLeftShift;
-
-				*(aDestPtr++) = (r << 16) | (g << 8) | (b) | (anAlpha << 24);
-			}
-		}
-		else if ((mD3DData == NULL) || (!mApp->mDDInterface->mD3DInterface->RecoverBits(this)))
-		{
-			ZeroMemory(mBits, aSize*sizeof(ulong));
-		}
+		if ((mD3DData == NULL) || (!mApp->mGLInterface->RecoverBits(this)))
+			memset(mBits, 0, aSize*sizeof(uint32_t));
 	}	
 
 	return mBits;
@@ -1294,9 +872,9 @@ ulong* MemoryImage::GetBits()
 
 void MemoryImage::FillRect(const Rect& theRect, const Color& theColor, int theDrawMode)
 {
-	ulong src = theColor.ToInt();
+	uint32_t src = theColor.ToInt();
 
-	ulong* aBits = GetBits();
+	uint32_t* aBits = GetBits();
 
 	int oldAlpha = src >> 24;
 
@@ -1304,7 +882,7 @@ void MemoryImage::FillRect(const Rect& theRect, const Color& theColor, int theDr
 	{
 		for (int aRow = theRect.mY; aRow < theRect.mY+theRect.mHeight; aRow++)
 		{
-			ulong* aDestPixels = &aBits[aRow*mWidth+theRect.mX];
+			uint32_t* aDestPixels = &aBits[aRow*mWidth+theRect.mX];
 
 			for (int i = 0; i < theRect.mWidth; i++)
 				*aDestPixels++ = src;
@@ -1314,11 +892,11 @@ void MemoryImage::FillRect(const Rect& theRect, const Color& theColor, int theDr
 	{
 		for (int aRow = theRect.mY; aRow < theRect.mY+theRect.mHeight; aRow++)
 		{
-			ulong* aDestPixels = &aBits[aRow*mWidth+theRect.mX];
+			uint32_t* aDestPixels = &aBits[aRow*mWidth+theRect.mX];
 
 			for (int i = 0; i < theRect.mWidth; i++)
 			{				
-				ulong dest = *aDestPixels;
+				uint32_t dest = *aDestPixels;
 								
 				int aDestAlpha = dest >> 24;
 				int aNewDestAlpha = aDestAlpha + ((255 - aDestAlpha) * oldAlpha) / 255;
@@ -1346,11 +924,11 @@ void MemoryImage::FillRect(const Rect& theRect, const Color& theColor, int theDr
 
 void MemoryImage::ClearRect(const Rect& theRect)
 {
-	ulong* aBits = GetBits();
+	uint32_t* aBits = GetBits();
 	
 	for (int aRow = theRect.mY; aRow < theRect.mY+theRect.mHeight; aRow++)
 	{
-		ulong* aDestPixels = &aBits[aRow*mWidth+theRect.mX];
+		uint32_t* aDestPixels = &aBits[aRow*mWidth+theRect.mX];
 
 		for (int i = 0; i < theRect.mWidth; i++)
 			*aDestPixels++ = 0;
@@ -1361,7 +939,7 @@ void MemoryImage::ClearRect(const Rect& theRect)
 
 void MemoryImage::Clear()
 {
-	ulong* ptr = GetBits();
+	uint32_t* ptr = GetBits();
 	if (ptr != NULL)
 	{
 		for (int i = 0; i < mWidth*mHeight; i++)
@@ -1381,31 +959,16 @@ void MemoryImage::AdditiveBlt(Image* theImage, int theX, int theY, const Rect& t
 
 	if (aSrcMemoryImage != NULL)
 	{
-		if (aSrcMemoryImage->mColorTable == NULL)
-		{			
-			ulong* aSrcBits = aSrcMemoryImage->GetBits();
+		
+		uint32_t* aSrcBits = aSrcMemoryImage->GetBits();
 
-			#define NEXT_SRC_COLOR		(*(aSrcPtr++))
-			#define SRC_TYPE			ulong			
+		#define NEXT_SRC_COLOR		(*(aSrcPtr++))
+		#define SRC_TYPE			uint32_t			
 
-			#include "MI_AdditiveBlt.inc"
+		#include "MI_AdditiveBlt.inc"
 
-			#undef NEXT_SRC_COLOR
-			#undef SRC_TYPE		
-		}
-		else
-		{			
-			ulong* aColorTable = aSrcMemoryImage->mColorTable;
-			uchar* aSrcBits = aSrcMemoryImage->mColorIndices;
-
-			#define NEXT_SRC_COLOR		(aColorTable[*(aSrcPtr++)])
-			#define SRC_TYPE uchar
-
-			#include "MI_AdditiveBlt.inc"
-
-			#undef NEXT_SRC_COLOR
-			#undef SRC_TYPE		
-		}
+		#undef NEXT_SRC_COLOR
+		#undef SRC_TYPE
 
 		BitsChanged();
 	}	
@@ -1419,35 +982,18 @@ void MemoryImage::NormalBlt(Image* theImage, int theX, int theY, const Rect& the
 
 	if (aSrcMemoryImage != NULL)
 	{
-		if (aSrcMemoryImage->mColorTable == NULL)
-		{			
-			ulong* aSrcPixelsRow = ((ulong*) aSrcMemoryImage->GetBits()) + (theSrcRect.mY * theImage->mWidth) + theSrcRect.mX;
+		
+		uint32_t* aSrcPixelsRow = ((uint32_t*) aSrcMemoryImage->GetBits()) + (theSrcRect.mY * theImage->mWidth) + theSrcRect.mX;
 
-			#define NEXT_SRC_COLOR		(*(aSrcPtr++))
-			#define READ_SRC_COLOR		(*(aSrcPtr))
-			#define EACH_ROW			ulong* aSrcPtr = aSrcPixelsRow
+		#define NEXT_SRC_COLOR		(*(aSrcPtr++))
+		#define READ_SRC_COLOR		(*(aSrcPtr))
+		#define EACH_ROW			uint32_t* aSrcPtr = aSrcPixelsRow
 
-			#include "MI_NormalBlt.inc"
+		#include "MI_NormalBlt.inc"
 
-			#undef NEXT_SRC_COLOR	
-			#undef READ_SRC_COLOR	
-			#undef EACH_ROW			
-		}
-		else
-		{			
-			ulong* aColorTable = aSrcMemoryImage->mColorTable;
-			uchar* aSrcPixelsRow = aSrcMemoryImage->mColorIndices + (theSrcRect.mY * theImage->mWidth) + theSrcRect.mX;
-
-			#define NEXT_SRC_COLOR		(aColorTable[*(aSrcPtr++)])
-			#define READ_SRC_COLOR		(aColorTable[*(aSrcPtr)])
-			#define EACH_ROW			uchar* aSrcPtr = aSrcPixelsRow
-
-			#include "MI_NormalBlt.inc"
-
-			#undef NEXT_SRC_COLOR	
-			#undef READ_SRC_COLOR	
-			#undef EACH_ROW			
-		}
+		#undef NEXT_SRC_COLOR	
+		#undef READ_SRC_COLOR	
+		#undef EACH_ROW
 
 		BitsChanged();
 	}
@@ -1473,8 +1019,6 @@ void MemoryImage::Blt(Image* theImage, int theX, int theY, const Rect& theSrcRec
 	}
 }
 
-///////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////
 void MemoryImage::BltF(Image* theImage, float theX, float theY, const Rect& theSrcRect, const Rect &theClipRect, const Color& theColor, int theDrawMode)
 {
 	theImage->mDrawn = true;
@@ -1482,8 +1026,6 @@ void MemoryImage::BltF(Image* theImage, float theX, float theY, const Rect& theS
 	BltRotated(theImage,theX,theY,theSrcRect,theClipRect,theColor,theDrawMode,0,0,0);
 }
 
-///////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////
 bool MemoryImage::BltRotatedClipHelper(float &theX, float &theY, const Rect &theSrcRect, const Rect &theClipRect, double theRot, FRect &theDestRect, float theRotCenterX, float theRotCenterY)
 {
 	// Clipping Code (this used to be in Graphics::DrawImageRotated)
@@ -1528,8 +1070,6 @@ bool MemoryImage::BltRotatedClipHelper(float &theX, float &theY, const Rect &the
 	return true;
 }
 
-///////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////
 bool MemoryImage::StretchBltClipHelper(const Rect &theSrcRect, const Rect &theClipRect, const Rect &theDestRect, FRect &theSrcRectOut, Rect &theDestRectOut)
 {
 	theDestRectOut = Rect(theDestRect.mX , theDestRect.mY, theDestRect.mWidth, theDestRect.mHeight).Intersection(theClipRect);	
@@ -1545,8 +1085,6 @@ bool MemoryImage::StretchBltClipHelper(const Rect &theSrcRect, const Rect &theCl
 	return theSrcRectOut.mWidth>0 && theSrcRectOut.mHeight>0;
 }
 
-///////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////
 bool MemoryImage::StretchBltMirrorClipHelper(const Rect &theSrcRect, const Rect &theClipRect, const Rect &theDestRect, FRect &theSrcRectOut, Rect &theDestRectOut)
 {
 	theDestRectOut = Rect(theDestRect.mX, theDestRect.mY, theDestRect.mWidth, theDestRect.mHeight).Intersection(theClipRect);	
@@ -1566,8 +1104,6 @@ bool MemoryImage::StretchBltMirrorClipHelper(const Rect &theSrcRect, const Rect 
 	return theSrcRectOut.mWidth>0 && theSrcRectOut.mHeight>0;
 }
 
-///////////////////////////////////////////////////////////////////////////////
-///////////////////////////////////////////////////////////////////////////////
 void MemoryImage::BltRotated(Image* theImage, float theX, float theY, const Rect &theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode, double theRot, float theRotCenterX, float theRotCenterY)
 {
 	theImage->mDrawn = true;
@@ -1582,45 +1118,23 @@ void MemoryImage::BltRotated(Image* theImage, float theX, float theY, const Rect
 
 	if (aMemoryImage != NULL)
 	{	
-		if (aMemoryImage->mColorTable == NULL)
-		{			
-			ulong* aSrcBits = aMemoryImage->GetBits() + theSrcRect.mX + theSrcRect.mY*theSrcRect.mWidth;			
+		
+		uint32_t* aSrcBits = aMemoryImage->GetBits() + theSrcRect.mX + theSrcRect.mY*theSrcRect.mWidth;			
 
-			#define SRC_TYPE ulong
-			#define READ_COLOR(ptr) (*(ptr))
+		#define SRC_TYPE uint32_t
+		#define READ_COLOR(ptr) (*(ptr))
 
-			if (theDrawMode == Graphics::DRAWMODE_NORMAL)
-			{
-				#include "MI_BltRotated.inc"
-			}
-			else
-			{
-				#include "MI_BltRotated_Additive.inc"
-			}
-
-			#undef SRC_TYPE
-			#undef READ_COLOR
+		if (theDrawMode == Graphics::DRAWMODE_NORMAL)
+		{
+			#include "MI_BltRotated.inc"
 		}
 		else
-		{			
-			ulong* aColorTable = aMemoryImage->mColorTable;
-			uchar* aSrcBits = aMemoryImage->mColorIndices + theSrcRect.mX + theSrcRect.mY*theSrcRect.mWidth;
-
-			#define SRC_TYPE uchar
-			#define READ_COLOR(ptr) (aColorTable[*(ptr)])
-
-			if (theDrawMode == Graphics::DRAWMODE_NORMAL)
-			{
-				#include "MI_BltRotated.inc"
-			}
-			else
-			{
-				#include "MI_BltRotated_Additive.inc"
-			}
-
-			#undef SRC_TYPE
-			#undef READ_COLOR
+		{
+			#include "MI_BltRotated_Additive.inc"
 		}
+
+		#undef SRC_TYPE
+		#undef READ_COLOR
 
 		BitsChanged();
 	}
@@ -1633,37 +1147,22 @@ void MemoryImage::SlowStretchBlt(Image* theImage, const Rect& theDestRect, const
 	// This thing was a pain to write.  I bet i could have gotten something just as good
 	// from some Graphics Gems book.	
 	
-	ulong* aDestEnd = GetBits() + (mWidth * mHeight);
+	uint32_t* aDestEnd = GetBits() + (mWidth * mHeight);
 
 	MemoryImage* aSrcMemoryImage = dynamic_cast<MemoryImage*>(theImage);
 
 	if (aSrcMemoryImage != NULL)
 	{
-		if (aSrcMemoryImage->mColorTable == NULL)
-		{			
-			ulong* aSrcBits = aSrcMemoryImage->GetBits();
+		
+		uint32_t* aSrcBits = aSrcMemoryImage->GetBits();
 
-			#define SRC_TYPE ulong
-			#define READ_COLOR(ptr) (*(ptr))
+		#define SRC_TYPE uint32_t
+		#define READ_COLOR(ptr) (*(ptr))
 
-			#include "MI_SlowStretchBlt.inc"
+		#include "MI_SlowStretchBlt.inc"
 
-			#undef SRC_TYPE
-			#undef READ_COLOR
-		}
-		else
-		{
-			ulong* aColorTable = aSrcMemoryImage->mColorTable;
-			uchar* aSrcBits = aSrcMemoryImage->mColorIndices;
-
-			#define SRC_TYPE uchar
-			#define READ_COLOR(ptr) (aColorTable[*(ptr)])
-
-			#include "MI_SlowStretchBlt.inc"
-
-			#undef SRC_TYPE
-			#undef READ_COLOR
-		}
+		#undef SRC_TYPE
+		#undef READ_COLOR
 
 		BitsChanged();
 	}	
@@ -1678,8 +1177,8 @@ void MemoryImage::FastStretchBlt(Image* theImage, const Rect& theDestRect, const
 
 	if (aSrcMemoryImage != NULL)
 	{
-		ulong* aDestPixelsRow = ((ulong*) GetBits()) + (theDestRect.mY * mWidth) + theDestRect.mX;
-		ulong* aSrcPixelsRow = (ulong*) aSrcMemoryImage->GetBits();;
+		uint32_t* aDestPixelsRow = ((uint32_t*) GetBits()) + (theDestRect.mY * mWidth) + theDestRect.mX;
+		uint32_t* aSrcPixelsRow = (uint32_t*) aSrcMemoryImage->GetBits();;
 		
 		double aSrcY = theSrcRect.mY;
 
@@ -1692,16 +1191,16 @@ void MemoryImage::FastStretchBlt(Image* theImage, const Rect& theDestRect, const
 			{
 				double aSrcX = theSrcRect.mX;
 
-				ulong* aDestPixels = aDestPixelsRow;								
+				uint32_t* aDestPixels = aDestPixelsRow;								
 
 				for (int x = 0; x < theDestRect.mWidth; x++)
 				{
 					aSrcX += anAddX;
 
-					ulong* aSrcPixels = aSrcPixelsRow + ((int) aSrcX) + (aSrcMemoryImage->mWidth * ((int) aSrcY));
-					ulong src = *aSrcPixels;
+					uint32_t* aSrcPixels = aSrcPixelsRow + ((int) aSrcX) + (aSrcMemoryImage->mWidth * ((int) aSrcY));
+					uint32_t src = *aSrcPixels;
 
-					ulong dest = *aDestPixels;
+					uint32_t dest = *aDestPixels;
 					
 					int a = src >> 24;	
 					
@@ -1788,7 +1287,7 @@ void MemoryImage::BltMatrix(Image* theImage, float x, float y, const SexyMatrix3
 {
 	theImage->mDrawn = true;
 
-	DWORD *aSurface = GetBits();
+	uint32_t *aSurface = GetBits();
 	int aPitch = mWidth*4;
 	int aFormat = 0x8888;
 	if (mForcedMode && !mHasAlpha && !mHasTrans)
@@ -1827,24 +1326,24 @@ void MemoryImage::BltTrianglesTexHelper(Image *theTexture, const TriVertex theVe
 
 }
 
-void MemoryImage::FillScanLinesWithCoverage(Span* theSpans, int theSpanCount, const Color& theColor, int theDrawMode, const BYTE* theCoverage, int theCoverX, int theCoverY, int theCoverWidth, int theCoverHeight)
+void MemoryImage::FillScanLinesWithCoverage(Span* theSpans, int theSpanCount, const Color& theColor, int theDrawMode, const uchar* theCoverage, int theCoverX, int theCoverY, int theCoverWidth, int theCoverHeight)
 {
-	ulong* theBits = GetBits();
-	ulong src = theColor.ToInt();
+	uint32_t* theBits = GetBits();
+	uint32_t src = theColor.ToInt();
 	for (int i = 0; i < theSpanCount; ++i)
 	{
 		Span* aSpan = &theSpans[i];
 		int x = aSpan->mX - theCoverX;
 		int y = aSpan->mY - theCoverY;
 
-		ulong* aDestPixels = &theBits[aSpan->mY*mWidth + aSpan->mX];
-		const BYTE* aCoverBits = &theCoverage[y*theCoverWidth+x];
+		uint32_t* aDestPixels = &theBits[aSpan->mY*mWidth + aSpan->mX];
+		const uchar* aCoverBits = &theCoverage[y*theCoverWidth+x];
 		for (int w = 0; w < aSpan->mWidth; ++w)
 		{
 			int cover = *aCoverBits++ + 1;
 			int a = (cover * theColor.mAlpha) >> 8;
 			int oma;
-			ulong dest = *aDestPixels;
+			uint32_t dest = *aDestPixels;
 							
 			if (a > 0)
 			{
@@ -1867,7 +1366,7 @@ void MemoryImage::BltTrianglesTex(Image *theTexture, const TriVertex theVertices
 {
 	theTexture->mDrawn = true;
 
-	DWORD *aSurface = GetBits();
+	uint32_t *aSurface = GetBits();
 
 	int aPitch = mWidth*4;
 	int aFormat = 0x8888;
@@ -1878,41 +1377,14 @@ void MemoryImage::BltTrianglesTex(Image *theTexture, const TriVertex theVertices
 	BitsChanged();
 }
 
-bool MemoryImage::Palletize()
+void MemoryImage::StretchBltMirror(Image* theImage, const Rect& theDestRect, const Rect& theSrcRect, const Rect& theClipRect, const Color& theColor, int theDrawMode, bool fastStretch)
 {
-	CommitBits();
-	
-	if (mColorTable != NULL)
-		return true;
+	SexyTransform2D aTransform;
+	aTransform.Scale(-(float)theDestRect.mWidth / theSrcRect.mWidth, (float)theDestRect.mHeight / theSrcRect.mHeight);
+	BltMatrix(theImage, theDestRect.mX + theDestRect.mWidth / 2.0f, theDestRect.mY + theDestRect.mHeight / 2.0f, aTransform, theClipRect, theColor, theDrawMode, theSrcRect, !fastStretch);
+}
 
-	GetBits();
-
-	if (mBits == NULL)
-		return false;
-
-	mColorIndices = new uchar[mWidth*mHeight];
-	mColorTable = new ulong[256];
-
-	if (!Quantize8Bit(mBits, mWidth, mHeight, mColorIndices, mColorTable))
-	{
-		delete [] mColorIndices;
-		mColorIndices = NULL;
-
-		delete [] mColorTable;
-		mColorTable = NULL;
-
-		mWantPal = false;
-
-		return false;
-	}
-	
-	delete [] mBits;
-	mBits = NULL;
-
-	delete [] mNativeAlphaData;
-	mNativeAlphaData = NULL;
-
-	mWantPal = true;
-
-	return true;
+void MemoryImage::BltMirror(Image* theImage, int theX, int theY, const Rect& theSrcRect, const Color& theColor, int theDrawMode)
+{
+	StretchBltMirror(theImage, Rect(theX, theY, theSrcRect.mWidth, theSrcRect.mHeight), theSrcRect, Rect(0, 0, mWidth, mHeight), theColor, theDrawMode, true);
 }

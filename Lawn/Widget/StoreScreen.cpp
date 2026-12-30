@@ -12,7 +12,6 @@
 #include "../System/Music.h"
 #include "SeedChooserScreen.h"
 #include "../../GameConstants.h"
-#include "../System/PopDRMComm.h"
 #include "../../Sexy.TodLib/TodFoley.h"
 #include "../../Sexy.TodLib/TodCommon.h"
 #include "../../Sexy.TodLib/Reanimator.h"
@@ -917,8 +916,7 @@ void StoreScreen::PurchaseItem(StoreItem theStoreItem)
     {
         Dialog* aDialog = mApp->DoDialog(DIALOG_NOT_ENOUGH_MONEY, true, _S("Not enough money"/*[NOT_ENOUGH_MONEY]*/), _S("You can't afford this item yet. Earn more coins by killing zombies!"/*[CANNOT_AFFORD_ITEM]*/), _S("[DIALOG_BUTTON_OK]"), BUTTONS_FOOTER);
         mWaitForDialog = true;
-        aDialog->WaitForResult(true);
-        mWaitForDialog = false;
+        aDialog->WaitForResult([this](int) { mWaitForDialog = false; });
     }
     else
     {
@@ -934,107 +932,111 @@ void StoreScreen::PurchaseItem(StoreItem theStoreItem)
         aComfirmDialog->mLawnNoButton->SetLabel(_S("[DIALOG_BUTTON_NO]"));
 
         mWaitForDialog = true;
-        int aComfirmResult = aComfirmDialog->WaitForResult(true);
-        mWaitForDialog = false;
-
-        if (aComfirmResult == ID_OK)
+        aComfirmDialog->WaitForResult([this, theStoreItem](int theResult)
         {
-            mApp->mPlayerInfo->AddCoins(-GetItemCost(theStoreItem));
-            if (theStoreItem == STORE_ITEM_PACKET_UPGRADE)
-            {
-                ++mApp->mPlayerInfo->mPurchases[theStoreItem];
-                SexyString aDialogLines = StrFormat(_S("Now you can choose to take %d seeds with you per level!"), 6 + mApp->mPlayerInfo->mPurchases[theStoreItem]);
-                Dialog* aDialog = mApp->DoDialog(DIALOG_UPGRADED, true, _S("More slots!"/*[MORE_SLOTS]*/), aDialogLines, _S("[DIALOG_BUTTON_OK]"), BUTTONS_FOOTER);
+            mWaitForDialog = false;
+            if (theResult == ID_OK)
+                BuyItem(theStoreItem);
+        });
+    }
+}
 
-                mWaitForDialog = true;
-                aDialog->WaitForResult(true);
+void StoreScreen::BuyItem(StoreItem theStoreItem)
+{
+        mApp->mPlayerInfo->AddCoins(-GetItemCost(theStoreItem));
+        if (theStoreItem == STORE_ITEM_PACKET_UPGRADE)
+        {
+            ++mApp->mPlayerInfo->mPurchases[theStoreItem];
+            SexyString aDialogLines = StrFormat(_S("Now you can choose to take %d seeds with you per level!"), 6 + mApp->mPlayerInfo->mPurchases[theStoreItem]);
+            Dialog* aDialog = mApp->DoDialog(DIALOG_UPGRADED, true, _S("More slots!"/*[MORE_SLOTS]*/), aDialogLines, _S("[DIALOG_BUTTON_OK]"), BUTTONS_FOOTER);
+
+            mWaitForDialog = true;
+            aDialog->WaitForResult([this](int) { mWaitForDialog = false; });
+
+            if (mApp->mBoard)
+            {
+                mApp->mBoard->mSeedBank->UpdateWidth();
+            }
+        }
+        else if (theStoreItem == STORE_ITEM_BONUS_LAWN_MOWER)
+        {
+            mApp->mPlayerInfo->mPurchases[theStoreItem]++;
+        }
+        else if (theStoreItem == STORE_ITEM_RAKE)
+        {
+            mApp->mPlayerInfo->mPurchases[theStoreItem] = 3;
+        }
+        else if (theStoreItem == STORE_ITEM_STINKY_THE_SNAIL)
+        {
+            mApp->mPlayerInfo->mPurchases[theStoreItem] = time(nullptr);
+        }
+        else if (theStoreItem == STORE_ITEM_FERTILIZER || theStoreItem == STORE_ITEM_BUG_SPRAY)
+        {
+            if (mApp->mPlayerInfo->mPurchases[theStoreItem] < PURCHASE_COUNT_OFFSET)
+            {
+                mApp->mPlayerInfo->mPurchases[theStoreItem] = PURCHASE_COUNT_OFFSET;
+            }
+            mApp->mPlayerInfo->mPurchases[theStoreItem] += 5;
+        }
+        else if (theStoreItem == STORE_ITEM_TREE_FOOD)
+        {
+            if (mApp->mPlayerInfo->mPurchases[theStoreItem] < PURCHASE_COUNT_OFFSET)
+            {
+                mApp->mPlayerInfo->mPurchases[theStoreItem] = PURCHASE_COUNT_OFFSET;
+            }
+            mApp->mPlayerInfo->mPurchases[theStoreItem]++;
+        }
+        else if (theStoreItem == STORE_ITEM_TREE_OF_WISDOM)
+        {
+            mApp->mPlayerInfo->mPurchases[theStoreItem] = 1;
+            mApp->mPlayerInfo->mChallengeRecords[GAMEMODE_TREE_OF_WISDOM] = 1;
+
+            LawnDialog* aDialog = (LawnDialog*)mApp->DoDialog(
+                DIALOG_STORE_PURCHASE, 
+                true, 
+                _S("[VISIT_TREE_HEADER]"), 
+                _S("[VISIT_TREE_BODY]"), 
+                _S(""), 
+                BUTTONS_YES_NO
+            );
+            aDialog->mLawnYesButton->SetLabel(_S("[DIALOG_BUTTON_YES]"));
+            aDialog->mLawnNoButton->SetLabel(_S("[DIALOG_BUTTON_NO]"));
+
+            mWaitForDialog = true;
+            aDialog->WaitForResult([this](int theResult)
+            {
                 mWaitForDialog = false;
-
-                if (mApp->mBoard)
-                {
-                    mApp->mBoard->mSeedBank->UpdateWidth();
-                }
-            }
-            else if (theStoreItem == STORE_ITEM_BONUS_LAWN_MOWER)
-            {
-                mApp->mPlayerInfo->mPurchases[theStoreItem]++;
-            }
-            else if (theStoreItem == STORE_ITEM_RAKE)
-            {
-                mApp->mPlayerInfo->mPurchases[theStoreItem] = 3;
-            }
-            else if (theStoreItem == STORE_ITEM_STINKY_THE_SNAIL)
-            {
-                mApp->mPlayerInfo->mPurchases[theStoreItem] = _time32(nullptr);
-            }
-            else if (theStoreItem == STORE_ITEM_FERTILIZER || theStoreItem == STORE_ITEM_BUG_SPRAY)
-            {
-                if (mApp->mPlayerInfo->mPurchases[theStoreItem] < PURCHASE_COUNT_OFFSET)
-                {
-                    mApp->mPlayerInfo->mPurchases[theStoreItem] = PURCHASE_COUNT_OFFSET;
-                }
-                mApp->mPlayerInfo->mPurchases[theStoreItem] += 5;
-            }
-            else if (theStoreItem == STORE_ITEM_TREE_FOOD)
-            {
-                if (mApp->mPlayerInfo->mPurchases[theStoreItem] < PURCHASE_COUNT_OFFSET)
-                {
-                    mApp->mPlayerInfo->mPurchases[theStoreItem] = PURCHASE_COUNT_OFFSET;
-                }
-                mApp->mPlayerInfo->mPurchases[theStoreItem]++;
-            }
-            else if (theStoreItem == STORE_ITEM_TREE_OF_WISDOM)
-            {
-                mApp->mPlayerInfo->mPurchases[theStoreItem] = 1;
-                mApp->mPlayerInfo->mChallengeRecords[GAMEMODE_TREE_OF_WISDOM] = 1;
-
-                LawnDialog* aDialog = (LawnDialog*)mApp->DoDialog(
-                    DIALOG_STORE_PURCHASE, 
-                    true, 
-                    _S("[VISIT_TREE_HEADER]"), 
-                    _S("[VISIT_TREE_BODY]"), 
-                    _S(""), 
-                    BUTTONS_YES_NO
-                );
-                aDialog->mLawnYesButton->SetLabel(_S("[DIALOG_BUTTON_YES]"));
-                aDialog->mLawnNoButton->SetLabel(_S("[DIALOG_BUTTON_NO]"));
-
-                mWaitForDialog = true;
-                int aResult = aDialog->WaitForResult(true);
-                mWaitForDialog = false;
-
-                if (aResult == ID_OK)
+                if (theResult == ID_OK)
                 {
                     mGoToTreeNow = true;
-                    mResult = aResult;
+                    mResult = theResult;
                 }
-            }
-            else if (IsPottedPlant(theStoreItem))
-            {
-                mApp->mZenGarden->AddPottedPlant(&mPottedPlantSpecs);
-                mPottedPlantSpecs.InitializePottedPlant(SEED_MARIGOLD);
-                mPottedPlantSpecs.mDrawVariation = (DrawVariation)RandRangeInt(VARIATION_MARIGOLD_WHITE, VARIATION_MARIGOLD_LIGHT_GREEN);
-                mApp->mPlayerInfo->mPurchases[theStoreItem] = GetCurrentDaysSince2000();
-            }
-            else
-            {
-                TOD_ASSERT(theStoreItem >= STORE_ITEM_PLANT_GATLINGPEA && theStoreItem < (StoreItem)MAX_PURCHASES);
-                mApp->mPlayerInfo->mPurchases[theStoreItem] = 1;
-            }
-
-            if (theStoreItem == STORE_ITEM_FIRSTAID)
-            {
-                SetBubbleText(3400, 800, false);
-            }
-
-            if (mApp->mSeedChooserScreen)
-            {
-                mApp->mSeedChooserScreen->UpdateAfterPurchase();
-            }
-
-            mApp->WriteCurrentUserConfig();
+            });
         }
-    }
+        else if (IsPottedPlant(theStoreItem))
+        {
+            mApp->mZenGarden->AddPottedPlant(&mPottedPlantSpecs);
+            mPottedPlantSpecs.InitializePottedPlant(SEED_MARIGOLD);
+            mPottedPlantSpecs.mDrawVariation = (DrawVariation)RandRangeInt(VARIATION_MARIGOLD_WHITE, VARIATION_MARIGOLD_LIGHT_GREEN);
+            mApp->mPlayerInfo->mPurchases[theStoreItem] = GetCurrentDaysSince2000();
+        }
+        else
+        {
+            TOD_ASSERT(theStoreItem >= STORE_ITEM_PLANT_GATLINGPEA && theStoreItem < (StoreItem)MAX_PURCHASES);
+            mApp->mPlayerInfo->mPurchases[theStoreItem] = 1;
+        }
+
+        if (theStoreItem == STORE_ITEM_FIRSTAID)
+        {
+            SetBubbleText(3400, 800, false);
+        }
+
+        if (mApp->mSeedChooserScreen)
+        {
+            mApp->mSeedChooserScreen->UpdateAfterPurchase();
+        }
+
+        mApp->WriteCurrentUserConfig();
 }
 
 //0x48CF50
@@ -1108,19 +1110,13 @@ void StoreScreen::MouseDown(int x, int y, int theClickCount)
             if (IsFullVersionOnly(aItemType))
             {
                 mWaitForDialog = true;
-                mApp->LawnMessageBox(DIALOG_MESSAGE, "[GET_FULL_VERSION_TITLE]", "[FULL_VERSION_TO_BUY]", "[DIALOG_BUTTON_OK]", "", BUTTONS_FOOTER);
-                mWaitForDialog = false;
+                mApp->LawnMessageBox(DIALOG_MESSAGE, "[GET_FULL_VERSION_TITLE]", "[FULL_VERSION_TO_BUY]", "[DIALOG_BUTTON_OK]", "", BUTTONS_FOOTER, [this](int) { mWaitForDialog = false; });
             }
             else if (aItemType == STORE_ITEM_PVZ)
             {
                 mWaitForDialog = true;
-                int aResult = mApp->LawnMessageBox(
-                    DIALOG_MESSAGE, "[BUY_PVZ_TITLE]", "[BUY_PVZ_BODY]", "[GET_FULL_VERSION_YES_BUTTON]", "[GET_FULL_VERSION_NO_BUTTON]", BUTTONS_YES_NO);
-                mWaitForDialog = false;
-                if (aResult == ID_OK)
-                {
-                    if (mApp->mDRM) mApp->mDRM->BuyGame();
-                }
+                mApp->LawnMessageBox(
+                    DIALOG_MESSAGE, "[BUY_PVZ_TITLE]", "[BUY_PVZ_BODY]", "[GET_FULL_VERSION_YES_BUTTON]", "[GET_FULL_VERSION_NO_BUTTON]", BUTTONS_YES_NO, [this](int) { mWaitForDialog = false; });
             }
             else if(!IsItemSoldOut(aItemType) && !IsItemUnavailable(aItemType) && !IsComingSoon(aItemType))
                 PurchaseItem(aItemType);

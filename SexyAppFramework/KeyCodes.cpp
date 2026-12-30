@@ -109,7 +109,8 @@ KeyCode	Sexy::GetKeyCodeFromName(const std::string& theKeyName)
 		return KEYCODE_UNKNOWN;
 
 	strcpy(aKeyName, theKeyName.c_str());
-	strupr(aKeyName);
+	for (char* aChar = aKeyName; *aChar != 0; aChar++)
+		*aChar = toupper((unsigned char) *aChar);
 
 	if (theKeyName.length() == 1)
 	{

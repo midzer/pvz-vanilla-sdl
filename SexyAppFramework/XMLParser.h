@@ -5,7 +5,7 @@
 
 #include "PerfTimer.h"
 
-struct PFILE;
+typedef FILE PFILE;
 
 namespace Sexy
 {

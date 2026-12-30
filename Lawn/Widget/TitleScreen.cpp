@@ -25,7 +25,7 @@ TitleScreen::TitleScreen(LawnApp* theApp)
 	mNeedRegister = false;
 	mRegisterClicked = false;
 	mNeedShowRegisterBox = false;
-	mLoadingThreadComplete = false;
+	mLoadingComplete = false;
 	mDrawnYet = false;
 	mNeedToInit = true;
 	mQuickLoadKey = KeyCode::KEYCODE_UNKNOWN;
@@ -69,7 +69,7 @@ void TitleScreen::Draw(Graphics* g)
 
 		if (!mDrawnYet)
 		{
-			TodTraceAndLog("First Draw Time: %d ms\n", GetTickCount() - mApp->mTimeLoaded);
+			TodTraceAndLog("First Draw Time: %d ms\n", SDL_GetTicks() - mApp->mTimeLoaded);
 			TodHesitationTrace("TitleScreen First Draw");
 			mDrawnYet = true;
 		}
@@ -158,7 +158,7 @@ void TitleScreen::Draw(Graphics* g)
 	{
 		g->DrawImage(IMAGE_LOADBAR_GRASS, aGrassX, aGrassY);
 
-		if (mLoadingThreadComplete)
+		if (mLoadingComplete)
 		{
 			DrawToPreload(g);
 		}
@@ -203,7 +203,7 @@ void TitleScreen::Update()
 	if (mTitleState == TitleState::TITLESTATE_WAITING_FOR_FIRST_DRAW)
 	{
 		mApp->mMusic->MusicTitleScreenInit();
-		mApp->StartLoadingThread();
+		mApp->StartLoading();
 
 		mTitleState = TitleState::TITLESTATE_POPCAP_LOGO;
 		if (mDisplayPartnerLogo)
@@ -268,7 +268,7 @@ void TitleScreen::Update()
 		return;
 	}
 
-	float aCurrentProgress = mApp->GetLoadingThreadProgress();
+	float aCurrentProgress = mApp->GetLoadingProgress();
 	if (mNeedToInit)
 	{
 		mNeedToInit = false;
@@ -316,7 +316,7 @@ void TitleScreen::Update()
 
 	float aPrevWidth = mCurBarWidth;
 	mCurBarWidth += mBarVel;
-	if (!mLoadingThreadComplete)
+	if (!mLoadingComplete)
 	{
 		if (mCurBarWidth > mTotalBarWidth * 0.99f)
 		{
@@ -329,12 +329,12 @@ void TitleScreen::Update()
 		mCurBarWidth = mTotalBarWidth;
 	}
 
-	if (aLoadingPercent > mPrevLoadingPercent + 0.01f || mLoadingThreadComplete)
+	if (aLoadingPercent > mPrevLoadingPercent + 0.01f || mLoadingComplete)
 	{
 		float aBarWidth = TodAnimateCurveFloatTime(0, 1, aLoadingPercent, 0, mTotalBarWidth, TodCurves::CURVE_EASE_IN);
 		float aDiff = aBarWidth - mCurBarWidth;
 		float aAcceleration = TodAnimateCurveFloatTime(0, 1, aLoadingPercent, 0.0001f, 0.00001f, TodCurves::CURVE_LINEAR);
-		if (mLoadingThreadComplete)
+		if (mLoadingComplete)
 		{
 			aAcceleration = 0.0001f;
 		}
@@ -360,9 +360,9 @@ void TitleScreen::Update()
 		mPrevLoadingPercent = aLoadingPercent;
 	}
 
-	if (!mLoadingThreadComplete && mApp->mLoadingThreadCompleted)
+	if (!mLoadingComplete && mApp->mLoaded)
 	{
-		mLoadingThreadComplete = true;
+		mLoadingComplete = true;
 		mStartButton->SetDisabled(false);
 
 		if (mQuickLoadKey == KeyCode::KEYCODE_ASCIIEND)
@@ -512,7 +512,7 @@ void TitleScreen::ButtonDepress(int theId)
 //0x48E650
 void TitleScreen::MouseDown(int x, int y, int theClickCount)
 {
-	if (mLoadingThreadComplete)
+	if (mLoadingComplete)
 	{
 		mApp->PlaySample(Sexy::SOUND_BUTTONCLICK);
 		mApp->LoadingCompleted();
@@ -522,7 +522,7 @@ void TitleScreen::MouseDown(int x, int y, int theClickCount)
 //0x48E690
 void TitleScreen::KeyDown(KeyCode theKey)
 {
-	if (mLoadingThreadComplete)
+	if (mLoadingComplete)
 	{
 		mApp->PlaySample(Sexy::SOUND_BUTTONCLICK);
 		mApp->LoadingCompleted();

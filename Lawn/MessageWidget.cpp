@@ -17,8 +17,9 @@ MessageWidget::MessageWidget(LawnApp* theApp)
 	mMessageStyle = MessageStyle::MESSAGE_STYLE_OFF;
 	mLabelNext[0] = _S('\0');
 	mMessageStyleNext = MessageStyle::MESSAGE_STYLE_OFF;
+	mReanimType = ReanimationType::REANIM_NONE;
 	mSlideOffTime = 100;
-	memset(mTextReanimID, (int)ReanimationID::REANIMATIONID_NULL, MAX_MESSAGE_LENGTH);
+	memset(mTextReanimID, (int)ReanimationID::REANIMATIONID_NULL, sizeof(mTextReanimID));
 }
 
 //0x458FC0

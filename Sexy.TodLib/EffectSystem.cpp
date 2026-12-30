@@ -1,4 +1,4 @@
-#pragma warning(disable:4244 4305 4309)
+
 
 #include "Trail.h"
 #include "TodDebug.h"
@@ -7,9 +7,8 @@
 #include "TodParticle.h"
 #include "EffectSystem.h"
 #include "../GameConstants.h"
-#include "../SexyAppFramework/DDImage.h"
-#include "../SexyAppFramework/DDInterface.h"
-#include "../SexyAppFramework/D3DInterface.h"
+#include "../SexyAppFramework/GLImage.h"
+#include "../SexyAppFramework/GLInterface.h"
 
 EffectSystem* gEffectSystem = nullptr;  //[0x6A9EB8]
 
@@ -371,7 +370,6 @@ static inline int Tod_clipShape(TriVertex** dst, TriVertex* src, const float lef
 	return Tod_beClip(buf, dst, bottom);
 }
 
-bool gTodTriangleDrawAdditive = false;
 
 #include "TodDrawTriangleInc.cpp"
 
@@ -392,15 +390,13 @@ void TodTriangleGroup::DrawGroup(Graphics* g)
 {
 	if (mImage && mTriangleCount)
 	{
-		if (!gSexyAppBase->Is3DAccelerated() && mDrawMode == Graphics::DRAWMODE_ADDITIVE)
-			gTodTriangleDrawAdditive = true;
 		TodSandImageIfNeeded(mImage);
 
-		if (DDImage::Check3D(g->mDestImage))
+		if (GLImage::Check3D(g->mDestImage))
 		{
-			DDImage* anImage = (DDImage*)g->mDestImage;
+			GLImage* anImage = (GLImage*)g->mDestImage;
 			mImage->mDrawn = true;
-			anImage->mDDInterface->mD3DInterface->DrawTrianglesTex(mVertArray, mTriangleCount, Color::White, mDrawMode, mImage, 0.0f, 0.0f, g->mLinearBlend);
+			anImage->mGLInterface->DrawTrianglesTex(mVertArray, mTriangleCount, Color::White, mDrawMode, mImage, 0.0f, 0.0f, g->mLinearBlend);
 		}
 		else
 		{
@@ -408,7 +404,6 @@ void TodTriangleGroup::DrawGroup(Graphics* g)
 		}
 
 		mTriangleCount = 0;
-		gTodTriangleDrawAdditive = false;
 	}
 }
 
@@ -454,11 +449,11 @@ void TodTriangleGroup::AddTriangle(Graphics* g, Image* theImage, const SexyMatri
 
 	bool aNoClipping = false;
 	TriVertex aVertBuffer[2][3];
-	register TriVertex (*aTriRef)[3] = aVertBuffer;
+	TriVertex (*aTriRef)[3] = aVertBuffer;
 	if (mTriangleCount + 2 <= MAX_TRIANGLES)
 	{
 		if ((
-				theClipRect.mX == 0 && theClipRect.mY == 0 && theClipRect.mWidth == BOARD_WIDTH && theClipRect.mHeight == BOARD_HEIGHT && gSexyAppBase->Is3DAccelerated()
+				theClipRect.mX == 0 && theClipRect.mY == 0 && theClipRect.mWidth == BOARD_WIDTH && theClipRect.mHeight == BOARD_HEIGHT
 			) || (
 				theClipRect.mX <= tp[0].x && theClipRect.mX + theClipRect.mWidth >= tp[0].x && 
 				theClipRect.mX <= tp[1].x && theClipRect.mX + theClipRect.mWidth >= tp[1].x &&

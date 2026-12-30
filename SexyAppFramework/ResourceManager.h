@@ -58,15 +58,10 @@ protected:
 		std::string mAlphaGridImage;
 		std::string mVariant;
 		bool mAutoFindAlpha;
-		bool mPalletize;
-		bool mA4R4G4B4;
-		bool mA8R8G8B8;
-		bool mDDSurface;
 		bool mPurgeBits;
-		bool mMinimizeSubdivisions;
 		int mRows;
 		int mCols;	
-		DWORD mAlphaColor;
+		uint32_t mAlphaColor;
 		AnimInfo mAnimInfo;
 
 		ImageRes() { mType = ResType_Image; }
@@ -89,9 +84,6 @@ protected:
 		Image *mImage;
 		std::string mImagePath;
 		std::string mTags;
-
-		// For SysFonts
-		bool mSysFont;
 		bool mBold;
 		bool mItalic;
 		bool mUnderline;
@@ -142,8 +134,8 @@ protected:
 	void					DeleteMap(ResMap &theMap);
 	virtual void			DeleteResources(ResMap &theMap, const std::string &theGroup);
 
-	bool					LoadAlphaGridImage(ImageRes *theRes, DDImage *theImage);
-	bool					LoadAlphaImage(ImageRes *theRes, DDImage *theImage);
+	bool					LoadAlphaGridImage(ImageRes *theRes, GLImage *theImage);
+	bool					LoadAlphaImage(ImageRes *theRes, GLImage *theImage);
 	virtual bool			DoLoadImage(ImageRes *theRes);
 	virtual bool			DoLoadFont(FontRes* theRes);
 	virtual bool			DoLoadSound(SoundRes* theRes);

@@ -24,10 +24,10 @@ void ReanimAtlas::ReanimAtlasDispose()
 
 ReanimAtlasImage* ReanimAtlas::GetEncodedReanimAtlas(Image* theImage)
 {
-	if (theImage == nullptr || (int)theImage > 1000)
+	if (theImage == nullptr || (uintptr_t)theImage > 1000)
 		return nullptr;
 
-	int aAtlasIndex = (int)theImage - 1;
+	int aAtlasIndex = (int)(uintptr_t)theImage - 1;
 	TOD_ASSERT(aAtlasIndex >= 0 && aAtlasIndex < mImageCount);
 	return &mImageArray[aAtlasIndex];
 }
@@ -38,32 +38,24 @@ MemoryImage* ReanimAtlasMakeBlankMemoryImage(int theWidth, int theHeight)
 	MemoryImage* aImage = new MemoryImage();
 
 	int aBitsCount = theWidth * theHeight;
-	aImage->mBits = new unsigned long[aBitsCount + 1];
+	aImage->mBits = new uint32_t[aBitsCount];
 	aImage->mWidth = theWidth;
 	aImage->mHeight = theHeight;
 	aImage->mHasTrans = true;
 	aImage->mHasAlpha = true;
 	memset(aImage->mBits, 0, aBitsCount * 4);
-	aImage->mBits[aBitsCount] = Sexy::MEMORYCHECK_ID;
 	return aImage;
 }
 
 //0x470340
 bool sSortByNonIncreasingHeight(const ReanimAtlasImage& image1, const ReanimAtlasImage& image2)
 {
-	//if (image1->mHeight != image2->mHeight)
-	//	return image1->mHeight > image2->mHeight;
-	//else if (image1->mWidth != image2->mWidth)
-	//	return image1->mWidth > image2->mWidth;
-	//else
-	//	return (unsigned int)image1 > (unsigned int)image2;
-
 	if (image1.mHeight != image2.mHeight)
 		return image1.mHeight > image2.mHeight;
 	else if (image1.mWidth != image2.mWidth)
 		return image1.mWidth > image2.mWidth;
 	else
-		return (unsigned int)&image1 > (unsigned int)&image2;
+		return false;
 }
 
 static int GetClosestPowerOf2Above(int theNum)

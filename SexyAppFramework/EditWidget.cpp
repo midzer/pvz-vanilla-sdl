@@ -1,5 +1,5 @@
 #include "EditWidget.h"
-#include "SysFont.h"
+#include "Font.h"
 #include "WidgetManager.h"
 #include "SexyAppBase.h"
 #include "EditListener.h"
@@ -115,7 +115,7 @@ void EditWidget::SetFont(Font* theFont, Font* theWidthCheckFont)
 void EditWidget::Draw(Graphics* g) // Already translated
 {	
 	if (mFont == NULL)
-		mFont = new SysFont(mWidgetManager->mApp, "Arial Unicode MS", 10, false);
+		mFont = gSexyAppBase->GetDefaultFont();
 
 	SexyString &aString = GetDisplayString();
 
@@ -165,32 +165,9 @@ void EditWidget::Draw(Graphics* g) // Already translated
 	g->DrawRect(0, 0, mWidth-1, mHeight-1);				
 }
 
-void EditWidget::UpdateCaretPos()
-{
-	SexyAppBase *anApp = mWidgetManager->mApp;
-
-	Point aPoint = GetAbsPos();
-
-	if (aPoint.mX<10) aPoint.mX = 10;
-	else if (aPoint.mX>anApp->mWidth-10) aPoint.mX = anApp->mWidth-10;
-	if (aPoint.mY<10) aPoint.mY = 10;
-	else if (aPoint.mY>anApp->mHeight-10) aPoint.mY = anApp->mHeight-10;
-
-	SetCaretPos(aPoint.mX,aPoint.mY);
-}
-
 void EditWidget::GotFocus()
 {
 	Widget::GotFocus();
-	if (mWidgetManager && mWidgetManager->mApp->mTabletPC)
-	{
-		SexyAppBase *anApp = mWidgetManager->mApp;
-
-		CreateCaret(anApp->mHWnd,NULL,0,0);
-		UpdateCaretPos();
-		ShowCaret(anApp->mHWnd);
-	}
-	
 	mShowingCursor = true;
 	mBlinkAcc = 0;
 	MarkDirty();	
@@ -199,12 +176,6 @@ void EditWidget::GotFocus()
 void EditWidget::LostFocus()
 {
 	Widget::LostFocus();
-
-	if (mWidgetManager && mWidgetManager->mApp->mTabletPC)
-	{
-		HideCaret(mWidgetManager->mApp->mHWnd);
-		DestroyCaret();
-	}
 
 	mShowingCursor = false;	
 	MarkDirty();
@@ -216,11 +187,6 @@ void EditWidget::Update()
 
 	if (mHasFocus)
 	{
-		if (mWidgetManager->mApp->mTabletPC)
-		{
-			UpdateCaretPos();
-		}
-
 		if (++mBlinkAcc > mBlinkDelay)
 		{
 			MarkDirty();
@@ -263,7 +229,7 @@ bool EditWidget::IsPartOfWord(SexyChar theChar)
 	return (((theChar >= _S('A')) && (theChar <= _S('Z'))) ||
 			((theChar >= _S('a')) && (theChar <= _S('z'))) ||
 			((theChar >= _S('0')) && (theChar <= _S('9'))) ||
-			(((unsigned int)theChar >= (unsigned int)(L'À')) && ((unsigned int)theChar <= (unsigned int)(L'ÿ'))) ||
+			((unsigned char)theChar >= 0xC0) ||
 			(theChar == _S('_')));
 }
 
@@ -318,7 +284,7 @@ void EditWidget::ProcessKey(KeyCode theKey, SexyChar theChar)
 		{	
 			SexyString aString;
 
-			for (ulong i = 0; i < aBaseString.length(); i++)
+			for (uint32_t i = 0; i < aBaseString.length(); i++)
 			{
 				if ((aBaseString[i] == '\r') || (aBaseString[i] == '\n'))
 					break;
@@ -468,12 +434,8 @@ void EditWidget::ProcessKey(KeyCode theKey, SexyChar theChar)
 	else
 	{
 		SexyString aString = SexyString(1, theChar);
-		unsigned int uTheChar = (unsigned int)theChar;
-		unsigned int range = 127;
-		if (gSexyAppBase->mbAllowExtendedChars)
-		{
-			range = 255;
-		}
+		unsigned int uTheChar = (uchar)theChar;
+		unsigned int range = 255;
 
 		if ((uTheChar >= 32) && (uTheChar <= range) && (mFont->StringWidth(aString) > 0) && mEditListener->AllowChar(mId, theChar))
 		{				

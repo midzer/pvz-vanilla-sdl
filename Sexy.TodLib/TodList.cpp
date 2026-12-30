@@ -3,6 +3,9 @@
 #include "TodCommon.h"
 #include "../SexyAppFramework/Debug.h"
 
+// Every block starts with a pointer to the next one. The items behind it have to stay aligned
+constexpr int BLOCK_HEADER_SIZE = 16;
+
 void TodAllocator::Initialize(int theGrowCount, int theItemSize)
 {
 	TOD_ASSERT(theItemSize >= sizeof(void*));
@@ -25,17 +28,17 @@ void TodAllocator::Grow()
 	TOD_ASSERT(mGrowCount > 0);
 	TOD_ASSERT(mItemSize >= sizeof(void*));
 
-	void* aBlock = TodMalloc(mGrowCount * mItemSize + 4);
+	void* aBlock = TodMalloc(mGrowCount * mItemSize + BLOCK_HEADER_SIZE);
 	*(void**)aBlock = mBlockList;
 	mBlockList = aBlock;
 
 	void* aFreeList = mFreeList;
-	void* aItem = (void*)((uint)aBlock + 4);
+	void* aItem = (uchar*)aBlock + BLOCK_HEADER_SIZE;
 	for (int i = 0; i < mGrowCount; i++)
 	{
 		*(void**)aItem = aFreeList;
 		aFreeList = aItem;
-		aItem = (void*)((uint)aItem + mItemSize);
+		aItem = (uchar*)aItem + mItemSize;
 	}
 	mFreeList = aFreeList;
 }
@@ -45,9 +48,8 @@ bool TodAllocator::IsPointerFromAllocator(void* theItem)
 	size_t aBlockSize = mGrowCount * mItemSize;  // 每次“Grow”的内存大小，即每个区块的内存大小
 	for (void* aPtr = mBlockList; aPtr != nullptr; aPtr = *(void**)aPtr)
 	{
-		uint aItemPtr = (uint)theItem;
-		// 区块的首个四字节为额外申请的、用于存储指向下一区块的指针的区域
-		uint aBlockPtr = (uint)aPtr + sizeof(void*);
+		uintptr_t aItemPtr = (uintptr_t)theItem;
+		uintptr_t aBlockPtr = (uintptr_t)aPtr + BLOCK_HEADER_SIZE;
 		// 判断 theItem 是否位于当前区块内且指向某一项的区域的起始地址
 		if (aItemPtr >= aBlockPtr && aItemPtr < aBlockPtr + aBlockSize && (aItemPtr - aBlockPtr) % mItemSize == 0)
 			return true;

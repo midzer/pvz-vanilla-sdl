@@ -2,11 +2,9 @@
 #include "../Board.h"
 #include "PlayerInfo.h"
 #include "../../LawnApp.h"
-#include "../../PakLib/PakInterface.h"
 #include "../../Sexy.TodLib/TodDebug.h"
 #include "../../Sexy.TodLib/TodCommon.h"
-#include "../../SexyAppFramework/BassLoader.h"
-#include "../../SexyAppFramework/BassMusicInterface.h"
+#include "../../SexyAppFramework/MusicInterface.h"
 
 using namespace Sexy;
 
@@ -33,68 +31,10 @@ Music::Music()
 	mFadeOutDuration = 0;
 }
 
-MusicFileData gMusicFileData[MusicFile::NUM_MUSIC_FILES];  //0x6A9ED0
-
 //0x45A2C0
 bool Music::TodLoadMusic(MusicFile theMusicFile, const std::string& theFileName)
 {
-	HMUSIC aHMusic = NULL;
-	HSTREAM aStream = NULL;
-	BassMusicInterface* aBass = (BassMusicInterface*)mApp->mMusicInterface;
-	std::string anExt;
-
-	int aDot = theFileName.rfind('.');
-	if (aDot != std::string::npos)  // 文件名中不含“.”（文件无扩展名）
-		anExt = StringToLower(theFileName.substr(aDot + 1));  // 取得小写的文件扩展名
-
-	if (anExt.compare("wav") && anExt.compare("ogg") && anExt.compare("mp3"))  // 如果不是这三种拓展名
-	{
-		PFILE* pFile = p_fopen(theFileName.c_str(), "rb");
-		if (pFile == nullptr)
-			return false;
-
-		p_fseek(pFile, 0, SEEK_END);  // 指针调整至文件末尾
-		int aSize = p_ftell(pFile);  // 当前位置即为文件长度
-		p_fseek(pFile, 0, SEEK_SET);  // 指针调回文件开头
-		void* aData = operator new[](aSize);
-		p_fread(aData, sizeof(char), aSize, pFile);  // 按字节读取数据
-		p_fclose(pFile);  // 关闭文件流
-
-		if (gBass->mVersion2)
-			aHMusic = gBass->BASS_MusicLoad2(true, aData, 0, 0, aBass->mMusicLoadFlags, 0);
-		else
-			aHMusic = gBass->BASS_MusicLoad(true, aData, 0, 0, aBass->mMusicLoadFlags);
-		delete[] aData;
-
-		if (aHMusic == NULL)
-			return false;
-	}
-	else
-	{
-		PFILE* pFile = p_fopen(theFileName.c_str(), "rb");
-		if (pFile == nullptr)
-			return false;
-
-		p_fseek(pFile, 0, SEEK_END);  // 指针调整至文件末尾
-		int aSize = p_ftell(pFile);  // 当前位置即为文件长度
-		p_fseek(pFile, 0, SEEK_SET);  // 指针调回文件开头
-		void* aData = operator new[](aSize);
-		p_fread(aData, sizeof(char), aSize, pFile);  // 按字节读取数据
-		p_fclose(pFile);  // 关闭文件流
-		
-		aStream = gBass->BASS_StreamCreateFile(true, aData, 0, aSize, 0);
-		TOD_ASSERT(gMusicFileData[theMusicFile].mFileData == nullptr);
-		gMusicFileData[theMusicFile].mFileData = (unsigned int*)aData;
-
-		if (aStream == NULL)
-			return false;
-	}
-	
-	BassMusicInfo aMusicInfo;
-	aMusicInfo.mHStream = aStream;
-	aMusicInfo.mHMusic = aHMusic;
-	aBass->mMusicMap.insert(BassMusicMap::value_type(theMusicFile, aMusicInfo));  // 将目标音乐文件编号和音乐信息的对组加入音乐数据容器
-	return true;
+	return mMusicInterface->LoadMusic(theMusicFile, theFileName);
 }
 
 //0x45A6C0
@@ -139,19 +79,11 @@ void Music::SetupMusicFileForTune(MusicFile theMusicFile, MusicTune theMusicTune
 		break;
 	}
 
-	HMUSIC aHMusic = GetBassMusicHandle(theMusicFile);
-	for (int aTrack = 0; aTrack <= aTrackCount; aTrack++) //--VANILLA_FIX: Change < to <= to include the last track.
+	int aNumTracks = min(aTrackCount + 1, mMusicInterface->GetNumTracks(theMusicFile));
+	for (int aTrack = 0; aTrack < aNumTracks; aTrack++)
 	{
-		int aVolume;
-		if (aTrack >= aTrackStart1 && aTrack <= aTrackEnd1)
-			aVolume = 100;
-		else if (aTrack >= aTrackStart2 && aTrack <= aTrackEnd2)
-			aVolume = 100;
-		else
-			aVolume = 0;
-
-		gBass->BASS_MusicSetAttribute(aHMusic, BASS_MUSIC_ATTRIB_VOL_CHAN + aTrack, 0.0f); //--VANILLA_FIX: Initialize volume to 0.0f.
-		gBass->BASS_MusicSetAttribute(aHMusic, BASS_MUSIC_ATTRIB_VOL_CHAN + aTrack, aVolume);
+		bool isAudible = (aTrack >= aTrackStart1 && aTrack <= aTrackEnd1) || (aTrack >= aTrackStart2 && aTrack <= aTrackEnd2);
+		mMusicInterface->SetTrackMuted(theMusicFile, aTrack, !isAudible);
 	}
 }
 
@@ -164,10 +96,7 @@ void Music::LoadSong(MusicFile theMusicFile, const std::string& theFileName)
 		mMusicDisabled = true;
 	}
 	else
-	{
-		gBass->BASS_MusicSetAttribute(GetBassMusicHandle(theMusicFile), BASS_MUSIC_ATTRIB_PSCALER, 4);  // 设置音乐定位精确度属性
 		TodHesitationTrace("song '%s'", theFileName.c_str());
-	}
 }
 
 //0x45A8A0
@@ -178,33 +107,20 @@ void Music::MusicTitleScreenInit()
 }
 
 //0x45A980
-void Music::MusicInit()
+void Music::LoadMusicStep(int theStep)
 {
-#ifdef _DEBUG
-	int aNumLoadingTasks = mApp->mCompletedLoadingThreadTasks + GetNumLoadingTasks();
-#endif
-
-	LoadSong(MusicFile::MUSIC_FILE_DRUMS, "sounds\\mainmusic.mo3");
-	mApp->mCompletedLoadingThreadTasks += /*原版*/3500;///*内测版*/800;
-	LoadSong(MusicFile::MUSIC_FILE_HIHATS, "sounds\\mainmusic_hihats.mo3");
-	mApp->mCompletedLoadingThreadTasks += /*原版*/3500;///*内测版*/800;
-
-#ifdef _DEBUG
-	LoadSong(MusicFile::MUSIC_FILE_CREDITS_ZOMBIES_ON_YOUR_LAWN, "sounds\\ZombiesOnYourLawn.ogg");
-	mApp->mCompletedLoadingThreadTasks += /*原版*/3500;///*内测版*/800;
-	if (mApp->mCompletedLoadingThreadTasks != aNumLoadingTasks)
-		TodTrace("Didn't calculate loading task count correctly!!!!");
-#endif
+	if (theStep == 0)
+		LoadSong(MusicFile::MUSIC_FILE_DRUMS, "sounds\\mainmusic.mo3");
+	else
+		LoadSong(MusicFile::MUSIC_FILE_HIHATS, "sounds\\mainmusic_hihats.mo3");
+	mApp->mCompletedLoadingTasks += 3500;
 }
 
 //0x45AAC0
 void Music::MusicLoadCreditsSong()
 {
-#ifndef _DEBUG
-	BassMusicInterface* aBass = (BassMusicInterface*)mApp->mMusicInterface;
-	if (aBass->mMusicMap.find((int)MusicFile::MUSIC_FILE_CREDITS_ZOMBIES_ON_YOUR_LAWN) == aBass->mMusicMap.end())  // 如果尚未加载
+	if (!mMusicInterface->IsLoaded(MusicFile::MUSIC_FILE_CREDITS_ZOMBIES_ON_YOUR_LAWN))
 		LoadSong(MusicFile::MUSIC_FILE_CREDITS_ZOMBIES_ON_YOUR_LAWN, "sounds\\ZombiesOnYourLawn.ogg");
-#endif
 }
 
 //0x45ABB0
@@ -233,41 +149,17 @@ void Music::StopAllMusic()
 	mFadeOutCounter = 0;
 }
 
-//0x45AC20
-HMUSIC Music::GetBassMusicHandle(MusicFile theMusicFile)
-{
-	BassMusicInterface* aBass = (BassMusicInterface*)mApp->mMusicInterface;
-	auto anItr = aBass->mMusicMap.find((int)theMusicFile);
-	TOD_ASSERT(anItr != aBass->mMusicMap.end());
-	return anItr->second.mHMusic;
-}
-
 //0x45AC70
 void Music::PlayFromOffset(MusicFile theMusicFile, int theOffset, double theVolume)
 {
-	if (mApp == nullptr) mApp = (LawnApp*)gSexyApp;
-	BassMusicInterface* aBass = (BassMusicInterface*)mApp->mMusicInterface;
-	auto anItr = aBass->mMusicMap.find((int)theMusicFile);
-	TOD_ASSERT(anItr != aBass->mMusicMap.end());
-	BassMusicInfo* aMusicInfo = &anItr->second;
-
-	if (aMusicInfo->mHStream)
+	if (mMusicInterface->IsModule(theMusicFile))
 	{
-		bool aNoLoop = theMusicFile == MusicFile::MUSIC_FILE_CREDITS_ZOMBIES_ON_YOUR_LAWN;  // MV 音乐不循环
-		mMusicInterface->PlayMusic(theMusicFile, theOffset, aNoLoop);
+		SetupMusicFileForTune(theMusicFile, mCurMusicTune);
+		mMusicInterface->PlayMusic(theMusicFile, theOffset);
+		mMusicInterface->SetSongVolume(theMusicFile, theVolume);
 	}
 	else
-	{
-		gBass->BASS_ChannelStop(aMusicInfo->mHMusic);  // 先停止正在播放的音乐
-		SetupMusicFileForTune(theMusicFile, mCurMusicTune);  // 调整每条轨道的静音与否
-		aMusicInfo->mStopOnFade = false;
-		aMusicInfo->mVolume = aMusicInfo->mVolumeCap * theVolume;
-		aMusicInfo->mVolumeAdd = 0.0;
-		gBass->BASS_ChannelSetAttributes(aMusicInfo->mHMusic, -1, aMusicInfo->mVolume * 100.0, -101);  // 调整音乐音量
-		gBass->BASS_ChannelSetFlags(aMusicInfo->mHMusic, BASS_MUSIC_POSRESET | BASS_MUSIC_RAMP | BASS_MUSIC_LOOP);
-		gBass->BASS_ChannelSetPosition(aMusicInfo->mHMusic, theOffset | 0x80000000);  // 设置偏移位置
-		gBass->BASS_ChannelPlay(aMusicInfo->mHMusic, false);  // 重新开始播放
-	}
+		mMusicInterface->PlayMusic(theMusicFile, theOffset, theMusicFile == MusicFile::MUSIC_FILE_CREDITS_ZOMBIES_ON_YOUR_LAWN);
 }
 
 //0x45ADB0
@@ -300,8 +192,8 @@ void Music::PlayMusic(MusicTune theMusicTune, int theOffset, int theDrumsOffset)
 		mCurMusicFileDrums = MusicFile::MUSIC_FILE_DRUMS;
 		if (theOffset == -1)
 		{
-			theOffset = 0x80000030;
-			theDrumsOffset = 0x8000005C;
+			theOffset = 0x30;
+			theDrumsOffset = 0x5C;
 		}
 		PlayFromOffset(mCurMusicFileMain, theOffset, 1.0);
 		PlayFromOffset(mCurMusicFileDrums, theDrumsOffset, 0.0);
@@ -312,7 +204,7 @@ void Music::PlayMusic(MusicTune theMusicTune, int theOffset, int theDrumsOffset)
 		mCurMusicFileDrums = MusicFile::MUSIC_FILE_DRUMS;
 		mCurMusicFileHihats = MusicFile::MUSIC_FILE_HIHATS;
 		if (theOffset == -1)
-			theOffset = 0x8000005E;
+			theOffset = 0x5E;
 		PlayFromOffset(mCurMusicFileMain, theOffset, 1.0);
 		PlayFromOffset(mCurMusicFileDrums, theOffset, 0.0);
 		PlayFromOffset(mCurMusicFileHihats, theOffset, 0.0);
@@ -323,7 +215,7 @@ void Music::PlayMusic(MusicTune theMusicTune, int theOffset, int theDrumsOffset)
 		mCurMusicFileDrums = MusicFile::MUSIC_FILE_DRUMS;
 		mCurMusicFileHihats = MusicFile::MUSIC_FILE_HIHATS;
 		if (theOffset == -1)
-			theOffset = 0x8000007D;
+			theOffset = 0x7D;
 		PlayFromOffset(mCurMusicFileMain, theOffset, 1.0);
 		PlayFromOffset(mCurMusicFileDrums, theOffset, 0.0);
 		PlayFromOffset(mCurMusicFileHihats, theOffset, 0.0);
@@ -334,7 +226,7 @@ void Music::PlayMusic(MusicTune theMusicTune, int theOffset, int theDrumsOffset)
 		mCurMusicFileDrums = MusicFile::MUSIC_FILE_DRUMS;
 		mCurMusicFileHihats = MusicFile::MUSIC_FILE_HIHATS;
 		if (theOffset == -1)
-			theOffset = 0x800000B8;
+			theOffset = 0xB8;
 		PlayFromOffset(mCurMusicFileMain, theOffset, 1.0);
 		PlayFromOffset(mCurMusicFileDrums, theOffset, 0.0);
 		PlayFromOffset(mCurMusicFileHihats, theOffset, 0.0);
@@ -343,14 +235,14 @@ void Music::PlayMusic(MusicTune theMusicTune, int theOffset, int theDrumsOffset)
 	case MusicTune::MUSIC_TUNE_CHOOSE_YOUR_SEEDS:
 		mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
 		if (theOffset == -1)
-			theOffset = 0x8000007A;
+			theOffset = 0x7A;
 		PlayFromOffset(mCurMusicFileMain, theOffset, 1.0);
 		break;
 
 	case MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME:
 		mCurMusicFileMain = MusicFile::MUSIC_FILE_MAIN_MUSIC;
 		if (theOffset == -1)
-			theOffset = 0x80000098;
+			theOffset = 0x98;
 		PlayFromOffset(mCurMusicFileMain, theOffset, 1.0);
 		break;
 
@@ -403,50 +295,38 @@ void Music::PlayMusic(MusicTune theMusicTune, int theOffset, int theDrumsOffset)
 
 	if (aRestartingSong)
 	{
-		if (mCurMusicFileMain != MusicFile::MUSIC_FILE_NONE)
+		for (MusicFile aFile : { mCurMusicFileMain, mCurMusicFileDrums, mCurMusicFileHihats })
 		{
-			HMUSIC aHMusic = GetBassMusicHandle(mCurMusicFileMain);
-			gBass->BASS_MusicSetAttribute(aHMusic, BASS_MUSIC_ATTRIB_BPM, mBaseBPM);
-			gBass->BASS_MusicSetAttribute(aHMusic, BASS_MUSIC_ATTRIB_SPEED, mBaseModSpeed);
-		}
-		if (mCurMusicFileDrums != -1)
-		{
-			HMUSIC aHMusic = GetBassMusicHandle(mCurMusicFileDrums);
-			gBass->BASS_MusicSetAttribute(aHMusic, BASS_MUSIC_ATTRIB_BPM, mBaseBPM);
-			gBass->BASS_MusicSetAttribute(aHMusic, BASS_MUSIC_ATTRIB_SPEED, mBaseModSpeed);
-		}
-		if (mCurMusicFileHihats != -1)
-		{
-			HMUSIC aHMusic = GetBassMusicHandle(mCurMusicFileHihats);
-			gBass->BASS_MusicSetAttribute(aHMusic, BASS_MUSIC_ATTRIB_BPM, mBaseBPM);
-			gBass->BASS_MusicSetAttribute(aHMusic, BASS_MUSIC_ATTRIB_SPEED, mBaseModSpeed);
+			if (aFile != MusicFile::MUSIC_FILE_NONE && mMusicInterface->IsModule(aFile))
+			{
+				mMusicInterface->SetBPM(aFile, mBaseBPM);
+				mMusicInterface->SetModSpeed(aFile, mBaseModSpeed);
+			}
 		}
 	}
 	else
 	{
-		HMUSIC aHMusic = GetBassMusicHandle(mCurMusicFileMain);
-		mBaseBPM = gBass->BASS_MusicGetAttribute(aHMusic, BASS_MUSIC_ATTRIB_BPM);
-		mBaseModSpeed = gBass->BASS_MusicGetAttribute(aHMusic, BASS_MUSIC_ATTRIB_SPEED);
+		mBaseBPM = mMusicInterface->GetBPM(mCurMusicFileMain);
+		mBaseModSpeed = mMusicInterface->GetModSpeed(mCurMusicFileMain);
 	}
 }
 
-unsigned long Music::GetMusicOrder(MusicFile theMusicFile)
+uint32_t Music::GetMusicOrder(MusicFile theMusicFile)
 {
 	TOD_ASSERT(theMusicFile != MusicFile::MUSIC_FILE_NONE);
-	return ((BassMusicInterface*)mApp->mMusicInterface)->GetMusicOrder((int)theMusicFile);
+	return mMusicInterface->GetMusicOrder(theMusicFile);
 }
 
 //0x45B1B0
 void Music::MusicResyncChannel(MusicFile theMusicFileToMatch, MusicFile theMusicFileToSync)
 {
-	unsigned int aPosToMatch = GetMusicOrder(theMusicFileToMatch);
-	unsigned int aPosToSync = GetMusicOrder(theMusicFileToSync);
-	int aDiff = (aPosToSync >> 16) - (aPosToMatch >> 16);  // 待同步的音乐与目标音乐的乐曲序号之差
-	if (abs(aDiff) <= 128)  // 当前进行的乐曲序号之差超过 128 时，开摆（
+	int aRowToMatch = HiWord(GetMusicOrder(theMusicFileToMatch));
+	int aRowToSync = HiWord(GetMusicOrder(theMusicFileToSync));
+	int aDiff = aRowToSync - aRowToMatch;
+	if (abs(aDiff) <= 128)
 	{
-		HMUSIC aHMusic = GetBassMusicHandle(theMusicFileToSync);
-
-		int aBPM = mBaseBPM;
+		// The files are rendered in lockstep and only drift apart if one of them was started at another time
+		int aBPM = mMusicInterface->GetBPM(theMusicFileToMatch);
 		if (aDiff > 2)
 			aBPM -= 2;
 		else if (aDiff > 0)
@@ -454,9 +334,9 @@ void Music::MusicResyncChannel(MusicFile theMusicFileToMatch, MusicFile theMusic
 		else if (aDiff < -2)
 			aBPM += 2;
 		else if (aDiff < 0)
-			aBPM -= 1;
+			aBPM += 1;
 
-		gBass->BASS_MusicSetAttribute(aHMusic, BASS_MUSIC_ATTRIB_BPM, aBPM);  // 适当调整待同步音乐的速率以缩小差距
+		mMusicInterface->SetBPM(theMusicFileToSync, aBPM);
 	}
 }
 
@@ -592,16 +472,16 @@ void Music::UpdateMusicBurst()
 	int aOrderMain = 0, aOrderDrum = 0;
 	if (aBurstScheme == 1)
 	{
-		aOrderMain = HIWORD(aPackedOrderMain) / 128;
-		aOrderDrum = HIWORD(mQueuedDrumTrackPackedOrder) / 128;
+		aOrderMain = HiWord(aPackedOrderMain) / 128;
+		aOrderDrum = HiWord(mQueuedDrumTrackPackedOrder) / 128;
 	}
 	else if (aBurstScheme == 2)
 	{
-		aOrderMain = LOWORD(aPackedOrderMain);
-		aOrderDrum = LOWORD(mQueuedDrumTrackPackedOrder);
-		if (HIWORD(aPackedOrderMain) > 252)
+		aOrderMain = LoWord(aPackedOrderMain);
+		aOrderDrum = LoWord(mQueuedDrumTrackPackedOrder);
+		if (HiWord(aPackedOrderMain) > 252)
 			aOrderMain++;
-		if (HIWORD(mQueuedDrumTrackPackedOrder) > 252)
+		if (HiWord(mQueuedDrumTrackPackedOrder) > 252)
 			aOrderDrum++;
 	}
 
@@ -647,7 +527,7 @@ void Music::UpdateMusicBurst()
 		mMusicInterface->SetSongVolume(mCurMusicFileMain, aMainTrackVolume);
 		mMusicInterface->SetSongVolume(mCurMusicFileDrums, aDrumsVolume);
 		if (aDrumsJumpOrder != -1)
-			gBass->BASS_ChannelSetPosition(GetBassMusicHandle(mCurMusicFileDrums), LOWORD(aDrumsJumpOrder) | 0x80000000);
+			mMusicInterface->JumpToOrder(mCurMusicFileDrums, aDrumsJumpOrder, mCurMusicFileMain);
 	}
 }
 
@@ -721,35 +601,16 @@ void Music::GameMusicPause(bool thePause)
 	{
 		if (!mPaused && mCurMusicTune != MusicTune::MUSIC_TUNE_NONE)
 		{
-			BassMusicInterface* aBass = (BassMusicInterface*)mMusicInterface;
-			auto anItr = aBass->mMusicMap.find(mCurMusicFileMain);
-			TOD_ASSERT(anItr != aBass->mMusicMap.end());
-			BassMusicInfo* aMusicInfo = &anItr->second;
-			
-			if (aMusicInfo->mHStream)
-			{
-				mPauseOffset = gBass->BASS_ChannelGetPosition(aMusicInfo->mHStream);
-				mMusicInterface->StopMusic(mCurMusicFileMain);
-			}
-			else
-			{
-				int aOrderMain = GetMusicOrder(mCurMusicFileMain);
-				mPauseOffset = MAKELONG(LOWORD(aOrderMain), HIWORD(aOrderMain) / 4);
-				mMusicInterface->StopMusic(mCurMusicFileMain);
+			// The song may have changed its tempo since it was started
+			mBaseBPM = mMusicInterface->GetBPM(mCurMusicFileMain);
+			mBaseModSpeed = mMusicInterface->GetModSpeed(mCurMusicFileMain);
 
-				if (mCurMusicTune == MusicTune::MUSIC_TUNE_DAY_GRASSWALK || mCurMusicTune == MusicTune::MUSIC_TUNE_POOL_WATERYGRAVES ||
-					mCurMusicTune == MusicTune::MUSIC_TUNE_FOG_RIGORMORMIST || mCurMusicTune == MusicTune::MUSIC_TUNE_ROOF_GRAZETHEROOF)
-				{
-					mMusicInterface->StopMusic(mCurMusicFileDrums);
-					mMusicInterface->StopMusic(mCurMusicFileHihats);
-				}
-				else if (mCurMusicTune == MusicTune::MUSIC_TUNE_NIGHT_MOONGRAINS)
-				{
-					int aOrderDrum = GetMusicOrder(mCurMusicFileDrums);
-					mPauseOffsetDrums = MAKELONG(LOWORD(aOrderDrum), HIWORD(aOrderDrum) / 4);
-					mMusicInterface->StopMusic(mCurMusicFileDrums);
-				}
-			}
+			mPauseOffset = mMusicInterface->GetMusicPosition(mCurMusicFileMain);
+			if (mCurMusicTune == MusicTune::MUSIC_TUNE_NIGHT_MOONGRAINS)
+				mPauseOffsetDrums = mMusicInterface->GetMusicPosition(mCurMusicFileDrums);
+			for (MusicFile aFile : { mCurMusicFileMain, mCurMusicFileDrums, mCurMusicFileHihats })
+				if (aFile != MusicFile::MUSIC_FILE_NONE)
+					mMusicInterface->StopMusic(aFile);
 			mPaused = true;
 		}
 	}

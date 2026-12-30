@@ -71,6 +71,7 @@ public:
     SelectorAnimState           mSelectorState;             //+0x11C
     int                         mLevel;                     //+0x120
     bool                        mLoading;                   //+0x124
+    int                         mLoadingPosition;
     ToolTipWidget*              mToolTip;                   //+0x128
     bool                        mHasTrophy;                 //+0x12C
     bool                        mUnlockSelectorCheat;       //+0x12D
@@ -96,6 +97,8 @@ public:
     void                        SyncButtons();
     void                        AddTrophySparkle();
     void                        ClickedAdventure();
+	void					StartAdventure();
+	void					UpdateLoading();
     void                        UpdateTooltip();
     /*inline*/ bool             ShouldDoZenTuturialBeforeAdventure();
     void                        AddPreviewProfiles();

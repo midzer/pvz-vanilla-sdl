@@ -3,7 +3,6 @@
 #include "DialogButton.h"
 #include "SexyAppBase.h"
 #include "WidgetManager.h"
-#include "SysFont.h"
 #include "ImageFont.h"
 
 using namespace Sexy;
@@ -27,7 +26,7 @@ static int gDialogColors[][3] =
 Dialog::Dialog(Image* theComponentImage, Image* theButtonComponentImage, int theId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode)	
 {
 	mId = theId;
-	mResult = 0x7FFFFFFF;
+	mResult = NO_RESULT;
 	mComponentImage = theComponentImage;
 	mIsModal = isModal;
 	mContentInsets = Insets(24, 24, 24, 24);
@@ -151,9 +150,9 @@ void Dialog::SetLinesFont(Font* theFont)
 void Dialog::EnsureFonts()
 {
 	if (mHeaderFont == NULL)
-		mHeaderFont = new SysFont(gSexyAppBase, "Arial Unicode MS", 14);
+		mHeaderFont = gSexyAppBase->GetDefaultFont();
 	if (mLinesFont == NULL)
-		mLinesFont = new SysFont(gSexyAppBase, "Arial Unicode MS", 12);
+		mLinesFont = gSexyAppBase->GetDefaultFont();
 }
 
 int	Dialog::GetPreferredHeight(int theWidth)
@@ -375,16 +374,9 @@ bool Dialog::IsModal()
 	return mIsModal;
 }
 
-int Dialog::WaitForResult(bool autoKill)
-{	
-	//gSexyAppBase->DoMainLoop(mId);	
-
-	while ((gSexyAppBase->UpdateAppStep(NULL)) && (mWidgetManager != NULL) && (mResult == 0x7FFFFFFF));
-
-	if (autoKill)
-		gSexyAppBase->KillDialog(mId);
-
-	return mResult;
+void Dialog::WaitForResult(std::function<void(int)> theHandler)
+{
+	mResultHandler = std::move(theHandler);
 }
 
 void Dialog::ButtonPress(int theId)

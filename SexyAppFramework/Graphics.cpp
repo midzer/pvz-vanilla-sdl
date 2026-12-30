@@ -1,7 +1,7 @@
 #include "Graphics.h"
 #include "Image.h"
 #include "Font.h"
-#include "DDImage.h"
+#include "GLImage.h"
 #include "MemoryImage.h"
 #include "Rect.h"
 #include "Debug.h"
@@ -65,7 +65,7 @@ Graphics::Graphics(Image* theDestImage)
 	}
 	else
 	{
-		mIs3D = DDImage::Check3D(theDestImage);
+		mIs3D = GLImage::Check3D(theDestImage);
 	}
 
 	mClipRect = Rect(0, 0, mDestImage->GetWidth(), mDestImage->GetHeight());
@@ -367,7 +367,7 @@ void Graphics::PolyFillAA(const Point *theVertexList, int theNumVertices, bool c
 	Span aSpans[MAX_TEMP_SPANS];
 	int aSpanPos = 0;
 
-	static BYTE aCoverageBuffer[256*256];
+	static uchar aCoverageBuffer[256*256];
 	int aCoverWidth = 256, aCoverHeight = 256; 
 	int aCoverLeft, aCoverRight, aCoverTop, aCoverBottom;
 
@@ -387,12 +387,12 @@ void Graphics::PolyFillAA(const Point *theVertexList, int theNumVertices, bool c
 			aCoverBottom = max(aCoverBottom, aPt->mY);
 		}
 	}
-	BYTE* coverPtr = aCoverageBuffer;
+	uchar* coverPtr = aCoverageBuffer;
 	if ((aCoverRight-aCoverLeft+1) > aCoverWidth || (aCoverBottom-aCoverTop+1) > aCoverHeight)
 	{
 		aCoverWidth = aCoverRight-aCoverLeft+1;
 		aCoverHeight = aCoverBottom-aCoverTop+1;
-		coverPtr = new BYTE[aCoverWidth*aCoverHeight];
+		coverPtr = new uchar[aCoverWidth*aCoverHeight];
 	}
 	memset(coverPtr, 0, aCoverWidth*aCoverHeight);
 
@@ -478,7 +478,7 @@ void Graphics::PolyFillAA(const Point *theVertexList, int theNumVertices, bool c
 				aSpan->mX = xl;
 				aSpan->mWidth = xr - xl + 1;
 
-				BYTE* coverRow = coverPtr + (y - aCoverTop) * aCoverWidth;
+				uchar* coverRow = coverPtr + (y - aCoverTop) * aCoverWidth;
 				if (xr == xl)
 				{
 					coverRow[xl-aCoverLeft] = min(255, coverRow[xl-aCoverLeft] + ((lErr*rErr)>>8));
@@ -842,7 +842,7 @@ void Graphics::DrawImageMatrix(Image* theImage, const SexyMatrix3 &theMatrix, co
 
 void Graphics::DrawImageTransformHelper(Image* theImage, const Transform &theTransform, const Rect &theSrcRect, float x, float y, bool useFloat)
 {
-	if (theTransform.mComplex || (DDImage::Check3D(mDestImage) && useFloat))
+	if (theTransform.mComplex || (GLImage::Check3D(mDestImage) && useFloat))
 	{
 		DrawImageMatrix(theImage,theTransform.GetMatrix(),theSrcRect,x,y);
 		return;
@@ -1114,7 +1114,7 @@ int Graphics::WriteString(const SexyString& theString, int theX, int theY, int t
 				break;
 			else // change color instruction
 			{
-				DWORD aColor = 0;
+				uint32_t aColor = 0;
 				if (theString[i+1]==_S('o'))
 				{
 					if (sexystrncmp(theString.c_str()+i+1, _S("oldclr"), 6) == 0)
@@ -1195,7 +1195,7 @@ int	Graphics::WriteWordWrapped(const Rect& theRect, const SexyString& theLine, i
 		theLineSpacing = aFont->GetLineSpacing();
 
 	SexyString aCurString;
-	ulong aCurPos = 0;
+	uint32_t aCurPos = 0;
 	int aLineStartPos = 0;
 	int aCurWidth = 0;
 	SexyChar aCurChar = 0;

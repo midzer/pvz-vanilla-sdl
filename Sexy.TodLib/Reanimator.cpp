@@ -403,7 +403,7 @@ void Reanimation::Update()
 	if (mFrameCount == 0 || mDead)
 		return;
 
-	TOD_ASSERT(_finite(mAnimRate));
+	TOD_ASSERT(std::isfinite(mAnimRate));
 	mLastFrameTime = mAnimTime;  // 更新上一帧的循环率
 	mAnimTime += SECONDS_PER_UPDATE * mAnimRate / mFrameCount;  // 更新当前循环率
 
@@ -488,7 +488,7 @@ void Reanimation::Update()
 			aTrack->mShakeY = RandRangeFloat(-aTrack->mShakeOverride, aTrack->mShakeOverride);
 		}
 
-		if (strnicmp(mDefinition->mTracks[aTrackIndex].mName, "attacher__", 10) == 0)  // IsAttacher
+		if (strncasecmp(mDefinition->mTracks[aTrackIndex].mName, "attacher__", 10) == 0)  // IsAttacher
 			UpdateAttacherTrack(aTrackIndex);
 
 		if (aTrack->mAttachmentID != AttachmentID::ATTACHMENTID_NULL)
@@ -592,36 +592,7 @@ void Reanimation::MatrixFromTransform(const ReanimatorTransform& theTransform, S
 //0x472190
 void Reanimation::ReanimBltMatrix(Graphics* g, Image* theImage, SexyMatrix3& theTransform, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect)
 {
-	if (!gSexyAppBase->Is3DAccelerated() &&  // 未开启 3D 硬件加速
-		TestBit(gReanimationParamArray[(int)mReanimationType].mReanimParamFlags, (int)ReanimFlags::REANIM_FAST_DRAW_IN_SW_MODE) &&  // 动画允许使用软件渲染
-		FloatApproxEqual(theTransform.m01, 0.0f) && FloatApproxEqual(theTransform.m10, 0.0f) &&  // 横向和纵向的倾斜值均为 0
-		theTransform.m00 > 0.0f && theTransform.m11 > 0.0f &&  // 横向和纵向的拉伸值均大于 0
-		theColor == Color::White)
-	{
-		float aScaleX = theTransform.m00;
-		float aScaleY = theTransform.m11;
-		int aPosX = FloatRoundToInt(theTransform.m02 - aScaleX * theSrcRect.mWidth * 0.5f);
-		int aPosY = FloatRoundToInt(theTransform.m12 - aScaleY * theSrcRect.mHeight * 0.5f);
-		int aOldMode = g->GetDrawMode();  // 备份原绘制模式
-		g->SetDrawMode(theDrawMode);
-		Rect aOldClipRect = g->mClipRect;  // 备份原裁剪矩形
-		g->SetClipRect(theClipRect);
-
-		if (FloatApproxEqual(aScaleX, 1.0f) && FloatApproxEqual(aScaleY, 1.0f))  // 如果无拉伸
-			g->DrawImage(theImage, aPosX, aPosY, theSrcRect);
-		else
-		{
-			int aWidth = FloatRoundToInt(aScaleX * theSrcRect.mWidth);
-			int aHeight = FloatRoundToInt(aScaleY * theSrcRect.mHeight);
-			Rect aDestRect(aPosX, aPosY, aWidth, aHeight);
-			g->DrawImage(theImage, aDestRect, theSrcRect);
-		}
-
-		g->SetDrawMode(aOldMode);  // 还原绘制模式
-		g->SetClipRect(aOldClipRect);  // 还原裁剪矩形
-	}
-	else
-		TodBltMatrix(g, theImage, theTransform, theClipRect, theColor, theDrawMode, theSrcRect);
+	TodBltMatrix(g, theImage, theTransform, theClipRect, theColor, theDrawMode, theSrcRect);
 }
 
 //0x4723B0
@@ -700,7 +671,7 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, int theRenderGroup, 
 	}
 	else
 	{
-		if (stricmp(mDefinition->mTracks[theTrackIndex].mName, "fullscreen"))  // 如果既没有图像也没有文本，且不是全屏轨道
+		if (strcasecmp(mDefinition->mTracks[theTrackIndex].mName, "fullscreen"))  // 如果既没有图像也没有文本，且不是全屏轨道
 			return false;  // 无需绘制
 		aFullScreen = true;  // 标记全屏轨道，后续会填充一个屏幕大小的矩形
 	}
@@ -887,7 +858,7 @@ void Reanimation::Draw(Graphics* g)
 int Reanimation::FindTrackIndex(const char* theTrackName)
 {
 	for (int aTrackIndex = 0; aTrackIndex < mDefinition->mTrackCount; aTrackIndex++)
-		if (stricmp(mDefinition->mTracks[aTrackIndex].mName, theTrackName) == 0)
+		if (strcasecmp(mDefinition->mTracks[aTrackIndex].mName, theTrackName) == 0)
 			return aTrackIndex;
 
 	TodTrace("Can't find track '%s'", theTrackName);
@@ -1001,7 +972,7 @@ void Reanimation::SetFramesForLayer(const char* theTrackName)
 bool Reanimation::TrackExists(const char* theTrackName)
 {
 	for (int aTrackIndex = 0; aTrackIndex < mDefinition->mTrackCount; aTrackIndex++)
-		if (stricmp(mDefinition->mTracks[aTrackIndex].mName, theTrackName) == 0)
+		if (strcasecmp(mDefinition->mTracks[aTrackIndex].mName, theTrackName) == 0)
 			return true;
 	return false;
 }
@@ -1135,7 +1106,7 @@ void ReanimatorEnsureDefinitionLoaded(ReanimationType theReanimType, bool theIsP
 	if (!ReanimationLoadDefinition(aReanimParams->mReanimFileName, aReanimDef))
 	{
 		char aBuf[1024];
-		sprintf_s<1024U>(aBuf, "Failed to load reanim '%s'", aReanimParams->mReanimFileName);
+		snprintf(aBuf, sizeof(aBuf), "Failed to load reanim '%s'", aReanimParams->mReanimFileName);
 		TodErrorMessageBox(aBuf, "Error");
 	}
 	int aDuration = aTimer.GetDuration();
@@ -1157,8 +1128,7 @@ void ReanimatorLoadDefinitions(ReanimationParams* theReanimationParamArray, int 
 	{
 		ReanimationParams* aReanimationParams = &theReanimationParamArray[i];
 		TOD_ASSERT(aReanimationParams->mReanimationType == i);
-		if (DefinitionIsCompiled(StringToSexyString(aReanimationParams->mReanimFileName)))
-			ReanimatorEnsureDefinitionLoaded(aReanimationParams->mReanimationType, true);
+		ReanimatorEnsureDefinitionLoaded(aReanimationParams->mReanimationType, true);
 	}
 }
 
@@ -1205,7 +1175,7 @@ void Reanimation::ShowOnlyTrack(const char* theTrackName)
 	for (int i = 0; i < mDefinition->mTrackCount; i++)
 	{
 		// 轨道名与指定名称相同时，设置轨道渲染分组为正常显示，否则设置轨道渲染分组为隐藏
-		mTrackInstances[i].mRenderGroup = stricmp(mDefinition->mTracks[i].mName, theTrackName) == 0 ? RENDER_GROUP_NORMAL : RENDER_GROUP_HIDDEN;
+		mTrackInstances[i].mRenderGroup = strcasecmp(mDefinition->mTracks[i].mName, theTrackName) == 0 ? RENDER_GROUP_NORMAL : RENDER_GROUP_HIDDEN;
 	}
 }
 
@@ -1213,7 +1183,7 @@ void Reanimation::ShowOnlyTrack(const char* theTrackName)
 void Reanimation::AssignRenderGroupToTrack(const char* theTrackName, int theRenderGroup)
 {
 	for (int i = 0; i < mDefinition->mTrackCount; i++)
-		if (stricmp(mDefinition->mTracks[i].mName, theTrackName) == 0)
+		if (strcasecmp(mDefinition->mTracks[i].mName, theTrackName) == 0)
 		{
 			mTrackInstances[i].mRenderGroup = theRenderGroup;  // 仅设置首个名称恰好为 theTrackName 的轨道
 			return;
@@ -1227,7 +1197,7 @@ void Reanimation::AssignRenderGroupToPrefix(const char* theTrackName, int theRen
 	for (int i = 0; i < mDefinition->mTrackCount; i++)
 	{
 		const char* const aTrackName = mDefinition->mTracks[i].mName;
-		if (strlen(aTrackName) >= aPrifixLength && !strnicmp(aTrackName, theTrackName, aPrifixLength))  // 轨道名称长度必须不小于指定前缀长度
+		if (strlen(aTrackName) >= aPrifixLength && !strncasecmp(aTrackName, theTrackName, aPrifixLength))  // 轨道名称长度必须不小于指定前缀长度
 			mTrackInstances[i].mRenderGroup = theRenderGroup;
 	}
 }
@@ -1284,7 +1254,7 @@ void Reanimation::ParseAttacherTrack(const ReanimatorTransform& theTransform, At
 		return;
 	const char* aTags = strstr(aReanimName + 2, "[");  // 动画名称之后，指向 TAG 前的中括号
 	const char* aTrackName = strstr(aReanimName + 2, "__");  // 动画名称之后，指向轨道名称前的双下划线
-	if (aTags && aTrackName && (unsigned int)aTags < (unsigned int)aTrackName)  // 如果“[”之后还有双下划线，则字符串非法
+	if (aTags && aTrackName && aTags < aTrackName)  // 如果“[”之后还有双下划线，则字符串非法
 		return;
 
 	if (aTrackName)  // 如果有定义轨道名称
@@ -1307,7 +1277,7 @@ void Reanimation::ParseAttacherTrack(const ReanimatorTransform& theTransform, At
 			break;
 		
 		std::string aCode(aTags + 1, aTagEnds - aTags - 1);  // 取中括号内的文本
-		if (sscanf_s(aCode.c_str(), "%f", &theAttacherInfo.mAnimRate) != 1)  // 尝试将文本作为浮点数扫描，如果扫描成功则将结果作为动画速率
+		if (sscanf(aCode.c_str(), "%f", &theAttacherInfo.mAnimRate) != 1)  // 尝试将文本作为浮点数扫描，如果扫描成功则将结果作为动画速率
 		{
 			if (aCode.compare("hold") == 0)
 				theAttacherInfo.mLoopType = ReanimLoopType::REANIM_PLAY_ONCE_AND_HOLD;
@@ -1388,7 +1358,7 @@ void Reanimation::UpdateAttacherTrack(int theTrackIndex)
 		for (int i = 0; i < gReanimationParamArraySize; i++)  // 在动画参数数组中寻找动画文件名对应的动画类型
 		{
 			ReanimationParams* aParams = &gReanimationParamArray[i];
-			if (stricmp(aReanimFileName.c_str(), aParams->mReanimFileName) == 0)
+			if (strcasecmp(aReanimFileName.c_str(), aParams->mReanimFileName) == 0)
 			{
 				aReanimationType = aParams->mReanimationType;
 				break;

@@ -4,7 +4,7 @@
 #include "Font.h"
 #include "Image.h"
 #include "SexyAppBase.h"
-#include "debug.h"
+#include "Debug.h"
 
 using namespace Sexy;
 

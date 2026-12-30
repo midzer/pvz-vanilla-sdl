@@ -77,7 +77,7 @@ void ProfileMgr::Load()
 
     try
     {
-        if (gSexyAppBase->ReadBufferFromFile(aFileName, &aBuffer, false))
+        if (gSexyAppBase->ReadBufferFromFile(aFileName, &aBuffer))
         {
             DataReader aReader;
             aReader.OpenMemory(aBuffer.GetDataPtr(), aBuffer.GetDataLen(), false);
@@ -130,7 +130,7 @@ bool ProfileMgr::RenameProfile(const SexyString& theOldName, const SexyString& t
     else
     {
         // 判断修改前后的用户名是否一致，一致则直接在原存档中进行修改，否则需要额外操作
-        if (_stricmp(theOldName.c_str(), theNewName.c_str()) == 0)
+        if (strcasecmp(theOldName.c_str(), theNewName.c_str()) == 0)
             anOldItr->second.mName = theNewName;
         else
         {

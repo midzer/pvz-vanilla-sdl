@@ -1,6 +1,7 @@
 #include "DialogButton.h"
-#include "SysFont.h"
+#include "Font.h"
 #include "WidgetManager.h"
+#include "SexyAppBase.h"
 
 using namespace Sexy;
 
@@ -36,7 +37,7 @@ void DialogButton::Draw(Graphics* g)
 	}
 
 	if ((mFont == NULL) && (mLabel.length() > 0))
-		mFont = new SysFont(mWidgetManager->mApp, "Arial Unicode MS", 12, true);
+		mFont = gSexyAppBase->GetDefaultFont();
 
 	bool doTranslate = IsButtonDown();
 

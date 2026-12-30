@@ -1,5 +1,5 @@
 #include "Board.h"
-#include "Cutscene.h"
+#include "CutScene.h"
 #include "ZenGarden.h"
 #include "../LawnApp.h"
 #include "CursorObject.h"

@@ -8,8 +8,8 @@ class DataReader
 protected:
 	FILE*					mFile;			//+0x4
 	char*					mData;			//+0x8
-	unsigned long			mDataLen;		//+0xC
-	unsigned long			mDataPos;		//+0x10
+	uint32_t			mDataLen;		//+0xC
+	uint32_t			mDataPos;		//+0x10
 	bool					mOwnData;		//+0x14
 
 public:
@@ -17,11 +17,11 @@ public:
 	virtual ~DataReader();
 
 	bool					OpenFile(const std::string& theFileName);
-	void					OpenMemory(const void* theData, unsigned long theDataLen, bool takeOwnership);
+	void					OpenMemory(const void* theData, uint32_t theDataLen, bool takeOwnership);
 	void					Close();
-	void					ReadBytes(void* theMem, unsigned long theNumBytes);
-	void					Rewind(unsigned long theNumBytes);
-	unsigned long			ReadLong();
+	void					ReadBytes(void* theMem, uint32_t theNumBytes);
+	void					Rewind(uint32_t theNumBytes);
+	uint32_t			ReadLong();
 	unsigned short			ReadShort();
 	unsigned char			ReadByte();
 	bool					ReadBool();
@@ -38,32 +38,27 @@ class DataWriter
 protected:
 	FILE*					mFile;			//+0x4
 	char*					mData;			//+0x8
-	unsigned long			mDataLen;		//+0xC
-	unsigned long			mCapacity;		//+0x10
+	uint32_t			mDataLen;		//+0xC
+	uint32_t			mCapacity;		//+0x10
 
 protected:
-	void					EnsureCapacity(unsigned long theNumBytes);
+	void					EnsureCapacity(uint32_t theNumBytes);
 
 public:
 	DataWriter();
 	virtual ~DataWriter();
 
 	bool					OpenFile(const std::string& theFileName);
-	void					OpenMemory(unsigned long theReserveAmount = 0x20);
+	void					OpenMemory(uint32_t theReserveAmount = 0x20);
 	void					Close();
-	inline bool				WriteToFile(const std::string& theFileName) { /* Œ¥’“µΩ */ }
-	void					WriteBytes(const void* theData, unsigned long theDataLen);
-	void					WriteLong(unsigned long theLong);
+	void					WriteBytes(const void* theData, uint32_t theDataLen);
+	void					WriteLong(uint32_t theLong);
 	void					WriteShort(unsigned short theShort);
 	void					WriteByte(unsigned char theChar);
 	void					WriteBool(bool theBool);
 	void					WriteFloat(float theFloat);
 	void					WriteDouble(double theDouble);
 	void					WriteString(const SexyString& theStr);
-	inline unsigned long	GetPos() { /* Œ¥’“µΩ */ }
-	inline void				SetLong(unsigned long, unsigned long) { /* Œ¥’“µΩ */ }
-	inline void				SetShort(unsigned int, unsigned long) { /* Œ¥’“µΩ */ }
-	inline void				SetByte(unsigned int, unsigned long) { /* Œ¥’“µΩ */ }
 	inline void*			GetDataPtr() { return mData; }
 	inline int				GetDataLen() { return mDataLen; }
 };
@@ -91,60 +86,22 @@ public:
 	DataSync(DataWriter& theWriter);
 	virtual ~DataSync();
 
-	inline void				SyncPointers() { /* Œ¥’“µΩ */ }
 	inline void				SetReader(DataReader* theReader) { mReader = theReader; }
 	inline void				SetWriter(DataWriter* theWriter) { mWriter = theWriter; }
 	inline DataReader*		GetReader() { return mReader; }
 	inline DataWriter*		GetWriter() { return mWriter; }
-	void					SyncBytes(void* theData, unsigned long theDataLen);
-	void					SyncLong(char& theNum);
-	void					SyncLong(short& theNum);
-	void					SyncLong(long& theNum);
-	void					SyncLong(unsigned char& theNum);
-	void					SyncLong(unsigned short& theNum);
-	void					SyncLong(unsigned long& theNum);
-	void					SyncLong(int& theNum);
-	void					SyncSLong(char& theNum);
-	void					SyncSLong(short& theNum);
-	void					SyncSLong(long& theNum);
-	void					SyncSLong(unsigned char& theNum);
-	void					SyncSLong(unsigned short& theNum);
-	void					SyncSLong(unsigned long& theNum);
-	void					SyncSLong(int& theNum);
-	void					SyncShort(char& theNum);
-	void					SyncShort(short& theNum);
-	void					SyncShort(long& theNum);
-	void					SyncShort(unsigned char& theNum);
-	void					SyncShort(unsigned short& theNum);
-	void					SyncShort(unsigned long& theNum);
-	void					SyncShort(int& theNum);
-	void					SyncSShort(char& theNum);
-	void					SyncSShort(short& theNum);
-	void					SyncSShort(long& theNum);
-	void					SyncSShort(unsigned char& theNum);
-	void					SyncSShort(unsigned short& theNum);
-	void					SyncSShort(unsigned long& theNum);
-	void					SyncSShort(int& theNum);
-	void					SyncByte(char& theChar);
-	void					SyncByte(short& theChar);
-	void					SyncByte(long& theChar);
-	void					SyncByte(unsigned char& theChar);
-	void					SyncByte(unsigned short& theChar);
-	void					SyncByte(unsigned long& theChar);
-	void					SyncByte(int& theChar);
-	void					SyncSByte(char& theChar);
-	void					SyncSByte(short& theChar);
-	void					SyncSByte(long& theChar);
-	void					SyncSByte(unsigned char& theChar);
-	void					SyncSByte(unsigned short& theChar);
-	void					SyncSByte(unsigned long& theChar);
-	void					SyncSByte(int& theChar);
+	void					SyncBytes(void* theData, uint32_t theDataLen);
+	// The stored width is fixed, the variable can be any integer type
+	template <class T> void	SyncLong(T& theNum) { if (mReader) theNum = (T)mReader->ReadLong(); else mWriter->WriteLong((uint32_t)theNum); }
+	template <class T> void	SyncSLong(T& theNum) { if (mReader) theNum = (T)(int)mReader->ReadLong(); else mWriter->WriteLong((uint32_t)theNum); }
+	template <class T> void	SyncShort(T& theNum) { if (mReader) theNum = (T)mReader->ReadShort(); else mWriter->WriteShort((unsigned short)theNum); }
+	template <class T> void	SyncSShort(T& theNum) { if (mReader) theNum = (T)(short)mReader->ReadShort(); else mWriter->WriteShort((unsigned short)theNum); }
+	template <class T> void	SyncByte(T& theChar) { if (mReader) theChar = (T)mReader->ReadByte(); else mWriter->WriteByte((unsigned char)theChar); }
+	template <class T> void	SyncSByte(T& theChar) { if (mReader) theChar = (T)(signed char)mReader->ReadByte(); else mWriter->WriteByte((unsigned char)theChar); }
 	void					SyncBool(bool& theBool);
 	void					SyncFloat(float& theFloat);
 	void					SyncDouble(double& theDouble);
 	void					SyncString(SexyString& theStr);
-	inline void				SyncPointer(void**) { /* Œ¥’“µΩ */ }
-	inline void				RegisterPointer(void*) { /* Œ¥’“µΩ */ }
 	inline void				SetVersion(int theVersion) { mVersion = theVersion; }
 	inline int				GetVersion() const { return mVersion; }
 };

@@ -3,7 +3,6 @@
 #include "../../Resources.h"
 #include "../../Sexy.TodLib/TodCommon.h"
 #include "../../SexyAppFramework/Font.h"
-#include "../../SexyAppFramework/SysFont.h"
 #include "../../SexyAppFramework/Graphics.h"
 #include "../../Sexy.TodLib/TodStringFile.h"
 #include "../../SexyAppFramework/WidgetManager.h"
@@ -125,7 +124,7 @@ void GameButton::Draw(Graphics* g)
 	g->mTransX += mX;
 	g->mTransY += mY;
 	if (!mFont && mLabel.size() > 0)
-		mFont = new SysFont(mApp, "Arial Unicode MS", 10);
+		mFont = mApp->GetDefaultFont();
 	
 	int aFontX = mTextOffsetX;
 	int aFontY = mTextOffsetY;

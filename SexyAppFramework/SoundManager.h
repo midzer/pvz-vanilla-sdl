@@ -1,7 +1,6 @@
 #ifndef __SOUNDMANAGER_H__
 #define __SOUNDMANAGER_H__
 
-#include <windows.h>
 #include "Common.h"
 
 namespace Sexy
@@ -12,38 +11,52 @@ class SoundInstance;
 #define MAX_SOURCE_SOUNDS	256
 #define MAX_CHANNELS		32
 
-class SoundManager
+struct SourceSound
 {
-public:
-	SoundManager() {}
-	virtual ~SoundManager() {}
-
-	virtual bool			Initialized() = NULL;
-
-	virtual bool			LoadSound(unsigned int theSfxID, const std::string& theFilename) = NULL;
-	virtual int				LoadSound(const std::string& theFilename) = NULL;
-	virtual void			ReleaseSound(unsigned int theSfxID) = NULL;
-
-	virtual void			SetVolume(double theVolume) = NULL;
-	virtual bool			SetBaseVolume(unsigned int theSfxID, double theBaseVolume) = NULL;
-	virtual bool			SetBasePan(unsigned int theSfxID, int theBasePan) = NULL;	
-
-	virtual SoundInstance*	GetSoundInstance(unsigned int theSfxID) = NULL;
-
-	virtual void			ReleaseSounds() = NULL;
-	virtual void			ReleaseChannels() = NULL;
-
-	virtual double			GetMasterVolume() = NULL;
-	virtual void			SetMasterVolume(double theVolume) = NULL;
-
-	virtual void			Flush() = NULL;
-	virtual void			SetCooperativeWindow(HWND theHWnd, bool isWindowed) = NULL;
-	virtual void			StopAllSounds() = NULL;
-	virtual int				GetFreeSoundId() = NULL;
-	virtual int				GetNumSounds() = NULL;
-
+	std::string				mFileName;
+	std::vector<int16_t>	mSamples;		// interleaved
+	int						mNumFrames = 0;	// 0 if this slot is free
+	int						mChannels = 1;
+	int						mSampleRate = 44100;
+	double					mBaseVolume = 1.0;
+	int						mBasePan = 0;
 };
 
+class SoundManager
+{
+	friend class SoundInstance;
+
+protected:
+	SourceSound				mSourceSounds[MAX_SOURCE_SOUNDS];
+	SoundInstance*			mPlayingSounds[MAX_CHANNELS];
+	double					mMasterVolume;
+
+	int						FindFreeChannel();
+	static bool				LoadOGGSound(SourceSound& theSound, const std::string& theFileName);
+	static double			VolumeToGain(double theVolume);
+
+public:
+	SoundManager();
+	~SoundManager();
+
+	bool					LoadSound(unsigned int theSfxID, const std::string& theFilename);
+	int						LoadSound(const std::string& theFilename);
+	void					ReleaseSound(unsigned int theSfxID);
+
+	void					SetVolume(double theVolume);
+	bool					SetBaseVolume(unsigned int theSfxID, double theBaseVolume);
+	bool					SetBasePan(unsigned int theSfxID, int theBasePan);
+
+	SoundInstance*			GetSoundInstance(unsigned int theSfxID);
+
+	void					ReleaseSounds();
+	void					ReleaseChannels();
+	void					StopAllSounds();
+	int						GetFreeSoundId();
+	int						GetNumSounds();
+
+	void					Render(float* theOutput, int theNumFrames);		// adds to theOutput, interleaved stereo
+};
 
 }
 

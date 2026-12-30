@@ -1,7 +1,7 @@
 #include "Plant.h"
 #include "Board.h"
 #include "Zombie.h"
-#include "Cutscene.h"
+#include "CutScene.h"
 #include "GridItem.h"
 #include "LawnMower.h"
 #include "Challenge.h"
@@ -912,7 +912,7 @@ void Zombie::ReanimIgnoreClipRect(const char* theTrackName, bool theIgnoreClipRe
 
     for (int i = 0; i < aBodyReanim->mDefinition->mTrackCount; i++)
     {
-        if (stricmp(aBodyReanim->mDefinition->mTracks[i].mName, theTrackName) == 0)
+        if (strcasecmp(aBodyReanim->mDefinition->mTracks[i].mName, theTrackName) == 0)
         {
             aBodyReanim->mTrackInstances[i].mIgnoreClipRect = theIgnoreClipRect;
         }

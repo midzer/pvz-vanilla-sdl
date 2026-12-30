@@ -401,45 +401,50 @@ void AwardScreen::StartButtonPressed()
         }
         else
         {
+            LawnApp* anApp = mApp;
+            auto aStartNextLevel = [anApp](int)
+            {
+                anApp->KillAwardScreen();
+                anApp->PreNewGame(GAMEMODE_ADVENTURE, false);
+            };
+
             if (aLevel == 15)
             {
-                mApp->DoAlmanacDialog()->WaitForResult();
+                mApp->DoAlmanacDialog()->WaitForResult(aStartNextLevel);
+                return;
             }
             else if (aLevel == 25)
             {
                 StoreScreen* aStore = mApp->ShowStoreScreen();
                 aStore->SetupForIntro(301);
-                aStore->WaitForResult(true);
-
-                if (aStore->mPurchasedFullVersion)
+                aStore->WaitForResult([anApp, aStore, aStartNextLevel](int theResult)
                 {
-                    mApp->KillAwardScreen();
-                    mApp->ShowGameSelector();
-                    return;
-                }
-                if (mApp->IsTrialStageLocked())
-                {
-                    mApp->KillAwardScreen();
-                    mApp->PreNewGame(GAMEMODE_UPSELL, false);
-                    if (!mApp->mPlayerInfo->mHasSeenUpsell)
+                    if (aStore->mPurchasedFullVersion)
                     {
-                        mApp->mBoard->mStoreButton->mBtnNoDraw = true;
-                        mApp->mPlayerInfo->mHasSeenUpsell = true;
+                        anApp->KillAwardScreen();
+                        anApp->ShowGameSelector();
                     }
-                    return;
-                }
+                    else if (anApp->IsTrialStageLocked())
+                    {
+                        anApp->KillAwardScreen();
+                        anApp->PreNewGame(GAMEMODE_UPSELL, false);
+                        if (!anApp->mPlayerInfo->mHasSeenUpsell)
+                        {
+                            anApp->mBoard->mStoreButton->mBtnNoDraw = true;
+                            anApp->mPlayerInfo->mHasSeenUpsell = true;
+                        }
+                    }
+                    else
+                        aStartNextLevel(theResult);
+                });
+                return;
             }
-            else if (aLevel == 35)
+            else if (aLevel == 35 || aLevel == 42)
             {
                 StoreScreen* aStore = mApp->ShowStoreScreen();
-                aStore->SetupForIntro(601);
-                aStore->WaitForResult(true);
-            }
-            else if (aLevel == 42)
-            {
-                StoreScreen* aStore = mApp->ShowStoreScreen();
-                aStore->SetupForIntro(3100);
-                aStore->WaitForResult(true);
+                aStore->SetupForIntro(aLevel == 35 ? 601 : 3100);
+                aStore->WaitForResult(aStartNextLevel);
+                return;
             }
             else if (aLevel == 45)
             {
@@ -449,8 +454,7 @@ void AwardScreen::StartButtonPressed()
                 return;
             }
 
-            mApp->KillAwardScreen();
-            mApp->PreNewGame(GAMEMODE_ADVENTURE, false);
+            aStartNextLevel(0);
         }
     }
 }

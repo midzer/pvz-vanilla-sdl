@@ -4,7 +4,7 @@
 #include "EffectSystem.h"
 #include "../GameConstants.h"
 #include "../SexyAppFramework/Graphics.h"
-#include "../SexyAppFramework/D3DInterface.h"
+#include "../SexyAppFramework/GLInterface.h"
 
 int gParticleDefCount;                      // [0x6A9F08]
 TodParticleDefinition* gParticleDefArray;   // [0x6A9F0C]
@@ -173,8 +173,6 @@ bool TodParticleLoadADef(TodParticleDefinition* theParticleDef, const char* theP
 			FloatTrackSetDefault(aDef.mClipLeft, 0.0f);
 			FloatTrackSetDefault(aDef.mClipRight, 0.0f);
 			FloatTrackSetDefault(aDef.mAnimationRate, 0.0f);
-			if (aDef.mImage)
-				((MemoryImage*)aDef.mImage)->mD3DFlags |= D3DImageFlags::D3DImageFlag_MinimizeNumSubdivisions;
 		}
 		return true;
 	}
@@ -200,7 +198,7 @@ void TodParticleLoadDefinitions(ParticleParams* theParticleParamArray, int thePa
 			sprintf(aBuf, "Failed to load particle '%s'", aParticleParams.mParticleFileName);
 			TodErrorMessageBox(aBuf, "Error");
 		}
-		gSexyAppBase->mNumLoadingThreadTasks += 6;
+		gSexyAppBase->mNumLoadingTasks += 6;
 	}
 }
 
@@ -530,11 +528,11 @@ void TodParticleEmitter::UpdateParticleField(TodParticle* theParticle, ParticleF
 		int aLastRandSeed = theParticle->mParticleAge - 1;
 		if (aLastRandSeed == -1)
 			aLastRandSeed = theParticle->mParticleDuration - 1;
-		srand(aLastRandSeed * (int)theParticle);
+		srand(aLastRandSeed * (int)(uintptr_t)theParticle);
 		theParticle->mPosition.x -= aLastX * ((float)rand() / RAND_MAX * 2.0f - 1.0f);
 		theParticle->mPosition.y -= aLastY * ((float)rand() / RAND_MAX * 2.0f - 1.0f);
 		// 再随机取得当前帧的震动效果
-		srand(theParticle->mParticleAge * (int)theParticle);
+		srand(theParticle->mParticleAge * (int)(uintptr_t)theParticle);
 		theParticle->mPosition.x += x * ((float)rand() / RAND_MAX * 2.0f - 1.0f);
 		theParticle->mPosition.y += y * ((float)rand() / RAND_MAX * 2.0f - 1.0f);
 		break;
@@ -1059,9 +1057,7 @@ void TodParticleSystem::Draw(Graphics* g)
 //0x5183A0
 void TodParticleEmitter::Draw(Graphics* g)
 {
-	bool aHardWare = gSexyAppBase->Is3DAccelerated();
-	if ((TestBit(mEmitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_SOFTWARE_ONLY) && aHardWare) ||
-		(TestBit(mEmitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_HARDWARE_ONLY) && !aHardWare))
+	if (TestBit(mEmitterDef->mParticleFlags, (int)ParticleFlags::PARTICLE_SOFTWARE_ONLY))
 		return;
 
 	TodTriangleGroup aTriangleGroup;
@@ -1104,7 +1100,7 @@ void TodParticleSystem::OverrideColor(const char* theEmitterName, const Color& t
 	for (TodListNode<ParticleEmitterID>* aNode = mEmitterList.mHead; aNode != nullptr; aNode = aNode->mNext)
 	{
 		TodParticleEmitter* aEmitter = mParticleHolder->mEmitters.DataArrayGet((unsigned int)aNode->mValue);
-		if (theEmitterName == nullptr || stricmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
+		if (theEmitterName == nullptr || strcasecmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
 			aEmitter->mColorOverride = theColor;
 	}
 }
@@ -1115,7 +1111,7 @@ void TodParticleSystem::OverrideExtraAdditiveDraw(const char* theEmitterName, bo
 	for (TodListNode<ParticleEmitterID>* aNode = mEmitterList.mHead; aNode != nullptr; aNode = aNode->mNext)
 	{
 		TodParticleEmitter* aEmitter = mParticleHolder->mEmitters.DataArrayGet((unsigned int)aNode->mValue);
-		if (theEmitterName == nullptr || stricmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
+		if (theEmitterName == nullptr || strcasecmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
 			aEmitter->mExtraAdditiveDrawOverride = theEnableExtraAdditiveDraw;
 	}
 }
@@ -1126,7 +1122,7 @@ void TodParticleSystem::OverrideImage(const char* theEmitterName, Image* theImag
 	for (TodListNode<ParticleEmitterID>* aNode = mEmitterList.mHead; aNode != nullptr; aNode = aNode->mNext)
 	{
 		TodParticleEmitter* aEmitter = mParticleHolder->mEmitters.DataArrayGet((unsigned int)aNode->mValue);
-		if (theEmitterName == nullptr || stricmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
+		if (theEmitterName == nullptr || strcasecmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
 			aEmitter->mImageOverride = theImage;
 	}
 }
@@ -1136,7 +1132,7 @@ void TodParticleSystem::OverrideFrame(const char* theEmitterName, int theFrame)
 	for (TodListNode<ParticleEmitterID>* aNode = mEmitterList.mHead; aNode != nullptr; aNode = aNode->mNext)
 	{
 		TodParticleEmitter* aEmitter = mParticleHolder->mEmitters.DataArrayGet((unsigned int)aNode->mValue);
-		if (theEmitterName == nullptr || stricmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
+		if (theEmitterName == nullptr || strcasecmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
 			aEmitter->mFrameOverride = theFrame;
 	}
 }
@@ -1147,7 +1143,7 @@ void TodParticleSystem::OverrideScale(const char* theEmitterName, float theScale
 	for (TodListNode<ParticleEmitterID>* aNode = mEmitterList.mHead; aNode != nullptr; aNode = aNode->mNext)
 	{
 		TodParticleEmitter* aEmitter = mParticleHolder->mEmitters.DataArrayGet((unsigned int)aNode->mValue);
-		if (theEmitterName == nullptr || stricmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
+		if (theEmitterName == nullptr || strcasecmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
 			aEmitter->mScaleOverride = theScale;
 	}
 }
@@ -1157,7 +1153,7 @@ TodParticleEmitter* TodParticleSystem::FindEmitterByName(const char* theEmitterN
 	for (TodListNode<ParticleEmitterID>* aNode = mEmitterList.mHead; aNode != nullptr; aNode = aNode->mNext)
 	{
 		TodParticleEmitter* aEmitter = mParticleHolder->mEmitters.DataArrayGet((unsigned int)aNode->mValue);
-		if (stricmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
+		if (strcasecmp(theEmitterName, aEmitter->mEmitterDef->mName) == 0)
 			return aEmitter;
 	}
 	return nullptr;
@@ -1169,7 +1165,7 @@ TodEmitterDefinition* TodParticleSystem::FindEmitterDefByName(const char* theEmi
 	for (int i = 0; i < mParticleDef->mEmitterDefCount; i++)
 	{
 		TodEmitterDefinition* aEmitterDef = &mParticleDef->mEmitterDefs[i];
-		if (stricmp(theEmitterName, aEmitterDef->mName) == 0)
+		if (strcasecmp(theEmitterName, aEmitterDef->mName) == 0)
 			return aEmitterDef;
 	}
 	return nullptr;

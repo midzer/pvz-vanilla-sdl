@@ -14,7 +14,7 @@ namespace Sexy
 using namespace std;
 using namespace Sexy;
 
-#define D3DIMAGEFLAG_SANDING 0x1000
+#define RENDERIMAGEFLAG_SANDING 0x1000
 #define DEG_TO_RAD(deg) ((deg) * 0.017453292f)
 #define RAD_TO_DEG(rad) ((rad) * 57.29578f)
 
@@ -22,7 +22,7 @@ using namespace Sexy;
 
 struct TodWeightedArray
 {
-    int mItem;
+	intptr_t mItem;
 	int mWeight;
 };
 
@@ -43,7 +43,7 @@ public:
 };
 
 /*inline*/ int			TodPickFromArray(const int* theArray, int theCount);
-int						TodPickFromWeightedArray(const TodWeightedArray* theArray, int theCount);
+intptr_t				TodPickFromWeightedArray(const TodWeightedArray* theArray, int theCount);
 TodWeightedArray*		TodPickArrayItemFromWeightedArray(const TodWeightedArray* theArray, int theCount);
 TodWeightedGridArray*	TodPickFromWeightedGridArray(const TodWeightedGridArray* theArray, int theCount);
 float					TodCalcSmoothWeight(float aWeight, float aLastPicked, float aSecondLastPicked);
@@ -109,7 +109,7 @@ void					TodBltMatrix(Graphics* g, Image* theImage, const SexyMatrix3& theTransf
 void					TodMarkImageForSanding(Image* theImage);
 void					TodSandImageIfNeeded(Image* theImage);
 void					FixPixelsOnAlphaEdgeForBlending(Image* theImage);
-unsigned long			AverageNearByPixels(MemoryImage* theImage, unsigned long* thePixel, int x, int y);
+uint32_t			AverageNearByPixels(MemoryImage* theImage, uint32_t* thePixel, int x, int y);
 void					Tod_SWTri_AddAllDrawTriFuncs();
 
 SexyString				TodReplaceString(const SexyString& theText, const SexyChar* theStringToFind, const SexyString& theStringToSubstitute);

@@ -3,7 +3,7 @@
 #include "Plant.h"
 #include "Zombie.h"
 #include "GridItem.h"
-#include "Cutscene.h"
+#include "CutScene.h"
 #include "ZenGarden.h"
 #include "LawnMower.h"
 #include "Challenge.h"
@@ -2504,7 +2504,7 @@ void Challenge::InitZombieWavesSurvival()
 	mBoard->mZombieAllowed[ZOMBIE_NORMAL] = true;
 	MTRand aLevelRNG = MTRand(mBoard->GetLevelRandSeed());
 
-	if (aLevelRNG.Next((unsigned long)5) == 0)
+	if (aLevelRNG.Next((uint32_t)5) == 0)
 	{
 		mBoard->mZombieAllowed[ZOMBIE_NEWSPAPER] = true;
 	}
@@ -2516,7 +2516,7 @@ void Challenge::InitZombieWavesSurvival()
 	int aCapacity = min(mSurvivalStage + 1, 9);
 	while (aCapacity > 0)
 	{
-		ZombieType aRandZombie = (ZombieType)aLevelRNG.Next((unsigned long)NUM_ZOMBIE_TYPES);
+		ZombieType aRandZombie = (ZombieType)aLevelRNG.Next((uint32_t)NUM_ZOMBIE_TYPES);
 		if (mBoard->mZombieAllowed[aRandZombie])																	continue;
 		if (mBoard->IsZombieTypePoolOnly(aRandZombie) && !mBoard->StageHasPool())									continue;
 		if (mBoard->StageHasRoof() && (aRandZombie == ZOMBIE_DIGGER || aRandZombie == ZOMBIE_DANCER))				continue;
@@ -2869,7 +2869,7 @@ void Challenge::WhackAZombieSpawning()
 				Plant* aPlant = mBoard->GetTopPlantAt(aGridItem->mGridX, aGridItem->mGridY, TOPPLANT_ONLY_NORMAL_POSITION);
 				if (aPlant == nullptr || aPlant->mSeedType != SEED_GRAVEBUSTER)
 				{
-					aGridPicks[aGridPicksCount].mItem = (int)aGridItem;
+					aGridPicks[aGridPicksCount].mItem = (intptr_t)aGridItem;
 					aGridPicks[aGridPicksCount].mWeight = 1;
 					aGridPicksCount++;
 				}
@@ -3030,7 +3030,7 @@ void Challenge::SpawnZombieWave()
 void Challenge::DrawStormFlash(Graphics* g, int theTime, int theMaxAmount)
 {
 	MTRand aDrawRand = MTRand(mBoard->mMainCounter / 6);
-	int aDarkness = TodAnimateCurve(150, 0, theTime, 255 - theMaxAmount, 255, CURVE_LINEAR) + aDrawRand.NextNoAssert((unsigned long)64) - 32;
+	int aDarkness = TodAnimateCurve(150, 0, theTime, 255 - theMaxAmount, 255, CURVE_LINEAR) + aDrawRand.NextNoAssert((uint32_t)64) - 32;
 	// 设置暴风雨阴暗的颜色
 	g->SetColor(Color(0, 0, 0, ClampInt(aDarkness, 0, 255)));
 	// 绘制暴风雨阴暗的主色
@@ -3055,11 +3055,11 @@ void Challenge::DrawWeather(Graphics* g)
 //0x426B90
 void Challenge::DrawRain(Graphics* g)
 {
-	if (mBoard->mCutScene->IsBeforePreloading() || !mApp->Is3DAccelerated())
+	if (mBoard->mCutScene->IsBeforePreloading())
 		return;
 
 	int aBoardOffsetX;
-	if (aBoardOffsetX > 0)
+	if (mBoard->mX > 0)
 	{
 		aBoardOffsetX = (mBoard->mX + 100) / 100 * -100;
 	}
@@ -3293,7 +3293,7 @@ void Challenge::MoveAPortal()
 		{
 			TOD_ASSERT(aNumpicks < MAX_PORTALS);
 			aPickArray[aNumpicks].mWeight = 1;
-			aPickArray[aNumpicks].mItem = (int)aGridItem;
+			aPickArray[aNumpicks].mItem = (intptr_t)aGridItem;
 			aNumpicks++;
 		}
 	}
@@ -3861,7 +3861,7 @@ void Challenge::ScaryPotterChangePotType(GridItemState thePotType, int theCount)
 			if ((thePotType == GRIDITEM_STATE_SCARY_POT_LEAF && aGridItem->mScaryPotType == SCARYPOT_SEED) ||
 				(thePotType == GRIDITEM_STATE_SCARY_POT_ZOMBIE && aGridItem->mZombieType == ZOMBIE_GARGANTUAR))
 			{
-				aPotArray[aPotCount].mItem = (int)aGridItem;
+				aPotArray[aPotCount].mItem = (intptr_t)aGridItem;
 				aPotArray[aPotCount].mWeight = 1;
 				aPotCount++;
 			}
@@ -5646,8 +5646,7 @@ void Challenge::TreeOfWisdomOpenStore()
 	StoreScreen* aStore = mApp->ShowStoreScreen();
 	aStore->mBackButton->SetLabel(_S("[STORE_BACK_TO_GAME]"));
 	aStore->mPage = STORE_PAGE_ZEN2;
-	aStore->WaitForResult(true);
-	mApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_ZEN_GARDEN);
+	aStore->WaitForResult([anApp = mApp](int) { anApp->mMusic->MakeSureMusicIsPlaying(MUSIC_TUNE_ZEN_GARDEN); });
 }
 
 //0x42D9A0

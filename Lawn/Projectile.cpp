@@ -1,7 +1,7 @@
 #include "Board.h"
 #include "Plant.h"
 #include "Zombie.h"
-#include "Cutscene.h"
+#include "CutScene.h"
 #include "Projectile.h"
 #include "../LawnApp.h"
 #include "../Resources.h"

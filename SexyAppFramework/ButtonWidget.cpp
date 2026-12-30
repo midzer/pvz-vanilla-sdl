@@ -1,7 +1,8 @@
 #include "ButtonWidget.h"
+#include "Font.h"
 #include "Image.h"
-#include "SysFont.h"
 #include "WidgetManager.h"
+#include "SexyAppBase.h"
 #include "ButtonListener.h"
 
 using namespace Sexy;
@@ -71,7 +72,7 @@ void ButtonWidget::Draw(Graphics* g)
 		return;
 
 	if ((mFont == NULL) && (mLabel.length() > 0))
-		mFont = new SysFont(mWidgetManager->mApp, "Arial Unicode MS", 10);
+		mFont = gSexyAppBase->GetDefaultFont();
 
 	bool isDown = mIsDown && mIsOver && !mDisabled;
 	isDown ^= mInverted;

@@ -1,5 +1,5 @@
 #include "Board.h"
-#include "Cutscene.h"
+#include "CutScene.h"
 #include "Challenge.h"
 #include "SeedPacket.h"
 #include "../LawnApp.h"

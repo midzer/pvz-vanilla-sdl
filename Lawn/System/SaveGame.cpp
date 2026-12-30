@@ -9,16 +9,25 @@
 #include "../../ConstEnums.h"
 #include "../MessageWidget.h"
 #include "../../Sexy.TodLib/Trail.h"
-#include "../../ImageLib/zlib/zlib.h"
+#include <zlib.h>
 #include "../../Sexy.TodLib/Attachment.h"
 #include "../../Sexy.TodLib/Reanimator.h"
 #include "../../Sexy.TodLib/TodParticle.h"
 #include "../../Sexy.TodLib/EffectSystem.h"
 
-static const char* FILE_COMPILE_TIME_STRING = "Feb 16 200923:03:38";
 static const unsigned int SAVE_FILE_MAGIC_NUMBER = 0xFEEDDEAD;
 static const unsigned int SAVE_FILE_VERSION = 2U;
-static unsigned int SAVE_FILE_DATE = crc32(0, (Bytef*)FILE_COMPILE_TIME_STRING, strlen(FILE_COMPILE_TIME_STRING));  //[0x6AA7EC]
+
+// A saved game contains the objects as they are in memory, so it only fits a build that has them laid out the same way
+static unsigned int GetSaveLayout()
+{
+	const unsigned int aSizes[] = {
+		sizeof(void*), sizeof(Board), offsetof(Board, mPaused), sizeof(Zombie), sizeof(Plant), sizeof(Projectile), sizeof(Coin), sizeof(LawnMower),
+		sizeof(GridItem), sizeof(TodParticleSystem), sizeof(TodParticleEmitter), sizeof(TodParticle), sizeof(Reanimation), sizeof(ReanimatorTrackInstance),
+		sizeof(Trail), sizeof(Attachment), sizeof(CursorObject), sizeof(CursorPreview), sizeof(MessageWidget), sizeof(SeedBank), sizeof(Challenge), sizeof(Music)
+	};
+	return crc32(0, (const Bytef*)aSizes, sizeof(aSizes));
+}
 
 //0x4813D0
 void SaveGameContext::SyncBytes(void* theDest, int theReadSize)
@@ -26,7 +35,7 @@ void SaveGameContext::SyncBytes(void* theDest, int theReadSize)
 	int aReadSize = theReadSize;
 	if (mReading)
 	{
-		if ((unsigned long)ByteLeftToRead() < 4)
+		if ((uint32_t)ByteLeftToRead() < 4)
 		{
 			mFailed = true;
 		}
@@ -65,7 +74,7 @@ void SaveGameContext::SyncInt(int& theInt)
 {
 	if (mReading)
 	{
-		if ((unsigned long)ByteLeftToRead() < 4)
+		if ((uint32_t)ByteLeftToRead() < 4)
 		{
 			mFailed = true;
 		}
@@ -271,7 +280,7 @@ void SyncParticleEmitter(TodParticleSystem* theParticleSystem, TodParticleEmitte
 	}
 	else
 	{
-		aEmitterDefIndex = ((int)theParticleEmitter->mEmitterDef - (int)theParticleSystem->mParticleDef->mEmitterDefs) / sizeof(TodEmitterDefinition);
+		aEmitterDefIndex = theParticleEmitter->mEmitterDef - theParticleSystem->mParticleDef->mEmitterDefs;
 		theContext.SyncInt(aEmitterDefIndex);
 	}
 
@@ -357,7 +366,12 @@ template <typename T> inline static void SyncDataArray(SaveGameContext& theConte
 	theContext.SyncUint(theDataArray.mFreeListHead);
 	theContext.SyncUint(theDataArray.mMaxUsedCount);
 	theContext.SyncUint(theDataArray.mSize);
-	theContext.SyncBytes(theDataArray.mBlock, theDataArray.mMaxUsedCount * sizeof(DataArray<T>::DataArrayItem));
+	if (theDataArray.mMaxUsedCount > theDataArray.mMaxSize)
+	{
+		theDataArray.mMaxUsedCount = 0;
+		theContext.mFailed = true;
+	}
+	theContext.SyncBytes(theDataArray.mBlock, theDataArray.mMaxUsedCount * sizeof(typename DataArray<T>::DataArrayItem));
 }
 
 //0x4819D0
@@ -409,7 +423,7 @@ void SyncBoard(SaveGameContext& theContext, Board* theBoard)
 	
 	if (theContext.mReading)
 	{
-		if ((unsigned long)theContext.ByteLeftToRead() < 4)
+		if ((uint32_t)theContext.ByteLeftToRead() < 4)
 		{
 			theContext.mFailed = true;
 		}
@@ -501,14 +515,14 @@ bool LawnLoadGame(Board* theBoard, const std::string& theFilePath)
 	SaveGameContext aContext;
 	aContext.mFailed = false;
 	aContext.mReading = true;
-	if (!gSexyAppBase->ReadBufferFromFile(theFilePath, &aContext.mBuffer, false))
+	if (!gSexyAppBase->ReadBufferFromFile(theFilePath, &aContext.mBuffer))
 	{
 		return false;
 	}
 
 	SaveFileHeader aHeader;
 	aContext.SyncBytes(&aHeader, sizeof(aHeader));
-	if (aHeader.mMagicNumber != SAVE_FILE_MAGIC_NUMBER || aHeader.mBuildVersion != SAVE_FILE_VERSION || aHeader.mBuildDate != SAVE_FILE_DATE)
+	if (aHeader.mMagicNumber != SAVE_FILE_MAGIC_NUMBER || aHeader.mBuildVersion != SAVE_FILE_VERSION || aHeader.mBuildDate != GetSaveLayout())
 	{
 		return false;
 	}
@@ -535,7 +549,7 @@ bool LawnSaveGame(Board* theBoard, const std::string& theFilePath)
 	SaveFileHeader aHeader;
 	aHeader.mMagicNumber = SAVE_FILE_MAGIC_NUMBER;
 	aHeader.mBuildVersion = SAVE_FILE_VERSION;
-	aHeader.mBuildDate = SAVE_FILE_DATE;
+	aHeader.mBuildDate = GetSaveLayout();
 
 	aContext.SyncBytes(&aHeader, sizeof(aHeader));
 	SyncBoard(aContext, theBoard);

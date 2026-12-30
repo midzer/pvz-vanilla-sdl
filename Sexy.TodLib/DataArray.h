@@ -1,7 +1,7 @@
 #ifndef __DATAARRAY_H__
 #define __DATAARRAY_H__
 
-#include <new.h>
+#include <new>
 #include <string.h>
 #include "TodDebug.h"
 #include "TodCommon.h"
@@ -35,7 +35,7 @@ public:
 	const char*				mName;
 
 public:
-	DataArray<T>()
+	DataArray()
 	{
 		mBlock = nullptr;
 		mMaxUsedCount = 0U;
@@ -46,7 +46,7 @@ public:
 		mName = nullptr;
 	}
 
-	~DataArray<T>()
+	~DataArray()
 	{
 		DataArrayDispose();
 	}
@@ -105,14 +105,14 @@ public:
 
 	bool IterateNext(T*& theItem)
 	{
-		DataArray<T>::DataArrayItem* aItem = (DataArray<T>::DataArrayItem*)theItem;
+		DataArrayItem* aItem = (DataArrayItem*)theItem;
 		if (aItem == nullptr)
 			aItem = &mBlock[0];
 		else
 			aItem++;
 
-		DataArray<T>::DataArrayItem* aLast = &mBlock[mMaxUsedCount];
-		while ((unsigned int)aItem < (unsigned int)aLast)
+		DataArrayItem* aLast = &mBlock[mMaxUsedCount];
+		while (aItem < aLast)
 		{
 			if (aItem->mID & DATA_ARRAY_KEY_MASK)
 			{
@@ -137,7 +137,7 @@ public:
 			mFreeListHead = mBlock[mFreeListHead].mID;
 		}
 
-		DataArray<T>::DataArrayItem* aNewItem = &mBlock[aNext];
+		DataArrayItem* aNewItem = &mBlock[aNext];
 		memset(aNewItem, 0, sizeof(DataArrayItem));
 		aNewItem->mID = (mNextKey++ << DATA_ARRAY_KEY_SHIFT) | aNext;
 		if (mNextKey == DATA_ARRAY_MAX_SIZE) mNextKey = 1;
@@ -159,7 +159,7 @@ public:
 	T* DataArrayGet(unsigned int theId)
 	{
 		TOD_ASSERT(DataArrayTryToGet(theId) != nullptr, "Failed: DataArrayGet(0x%x) for %s", theId, mName);
-		return &mBlock[(short)theId].mItem;
+		return &mBlock[theId & DATA_ARRAY_INDEX_MASK].mItem;
 	}
 };
 

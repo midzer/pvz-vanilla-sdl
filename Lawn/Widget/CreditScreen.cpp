@@ -601,9 +601,6 @@ Reanimation* CreditScreen::PlayReanim(int aIndex)
 //0x434F20
 void DrawDisco(Graphics* g, float aCenterX, float aCenterY, float theTime)
 {
-    if (!gSexyAppBase->Is3DAccelerated())
-        return;
-
     float x1 = cos(theTime) * 600.0f;
     float y1 = sin(theTime) * 200.0f;
     float x2 = cos(theTime + PI / 2) * 600.0f;
@@ -663,7 +660,7 @@ void DrawDisco(Graphics* g, float aCenterX, float aCenterY, float theTime)
 void CreditScreen::DrawFogEffect(Graphics* g, float theTime)
 {
     Reanimation* aCreditsReanim = mApp->ReanimationGet(mCreditsReanimID);
-    Image* aFogImage = mApp->Is3DAccelerated() ? IMAGE_FOG : IMAGE_FOG_SOFTWARE;
+    Image* aFogImage = IMAGE_FOG;
     int aFadeAmount = theTime * 255.0f;
 
     for (int x = 0; x < 14; x++)
@@ -688,14 +685,6 @@ void CreditScreen::DrawFogEffect(Graphics* g, float theTime)
 
             int aColorVariant = 255 - (aCelLook % 20) * 1.5f - aMotion * 1.5f;
             int aLightnessVariant = 255 - (aCelLook % 20) - aMotion;
-            if (!mApp->Is3DAccelerated())
-            {
-                aPosX += 10;
-                aPosY += 23;
-                aCelCol = aCelLook % Sexy::IMAGE_FOG_SOFTWARE->mNumCols;
-                aColorVariant = 255;
-                aLightnessVariant = 255;
-            }
 
             g->SetColorizeImages(true);
             g->SetColor(Color(aColorVariant, aColorVariant, aLightnessVariant, aFadeAmount));
@@ -1068,7 +1057,7 @@ void CreditScreen::Update()
         PreLoadCredits();
         PlayReanim(1);
         mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_CREDITS_ZOMBIES_ON_YOUR_LAWN);
-        mApp->ClearUpdateBacklog(false);
+        mApp->ClearUpdateBacklog();
         mTimerSinceStart.Start();
     }
     else if (mDontSync || mCreditsPhase == CreditsPhase::CREDITS_END)
@@ -1430,7 +1419,7 @@ void CreditScreen::TurnOffTongues(Reanimation* theReanim, int aParentTrack)
     {
         ReanimatorTrackInstance* aTrackInstance = &theReanim->mTrackInstances[aTrackIndex];
         if (theReanim->mReanimationType == ReanimationType::REANIM_ZOMBIE_CREDITS_DANCE &&
-            aParentTrack % 4 != 1 && stricmp(theReanim->mDefinition->mTracks[aTrackIndex].mName, "anim_tongue") == 0)
+            aParentTrack % 4 != 1 && strcasecmp(theReanim->mDefinition->mTracks[aTrackIndex].mName, "anim_tongue") == 0)
         {
             aTrackInstance->mRenderGroup = RENDER_GROUP_HIDDEN;
         }
@@ -1441,15 +1430,6 @@ void CreditScreen::TurnOffTongues(Reanimation* theReanim, int aParentTrack)
             TurnOffTongues(aAttachedReanim, aTrackIndex);
         }
     }
-}
-
-//0x437FC0
-void TodsHackyUnprotectedPerfTimer::SetStartTime(int theTimeMillisecondsAgo)
-{
-    QueryPerformanceCounter(&mStart);
-    LARGE_INTEGER aFreq;
-    QueryPerformanceFrequency(&aFreq);
-    mStart.QuadPart += theTimeMillisecondsAgo * aFreq.QuadPart / -1000i64;
 }
 
 //0x438010
@@ -1568,7 +1548,7 @@ void CreditScreen::JumpToFrame(CreditsPhase thePhase, float theFrame)
     }
 
     mCreditsPhase = thePhase;
-    ((TodsHackyUnprotectedPerfTimer*)&mTimerSinceStart)->SetStartTime(aJumpMilliseconds);
+    mTimerSinceStart.Start(aJumpMilliseconds);
 }
 
 void CreditScreen::KeyChar(SexyChar theChar)
@@ -1662,21 +1642,25 @@ void CreditScreen::PauseCredits()
     int aDurationOnPause = mTimerSinceStart.GetDuration();
     mApp->mMusic->GameMusicPause(true);
 
-    if (mApp->LawnMessageBox(
+    mApp->LawnMessageBox(
         Dialogs::DIALOG_MESSAGE, 
         _S("[CREDITS_PAUSE_HEADER]"), 
         _S("[CREDITS_PAUSE_BODY]"), 
         _S("[CREDITS_RESUME_BUTTON]"), 
         _S("[MAIN_MENU_BUTTON]"), 
-        Dialog::BUTTONS_YES_NO) == Dialog::ID_NO)
-    {
-        mApp->KillCreditScreen();
-        mApp->DoBackToMain();
-    }
+        Dialog::BUTTONS_YES_NO,
+        [this, aDurationOnPause](int theResult)
+        {
+            if (theResult == Dialog::ID_NO)
+            {
+                mApp->KillCreditScreen();
+                mApp->DoBackToMain();
+            }
 
-    mCreditsPaused = false;
-    mApp->mMusic->GameMusicPause(false);
-    ((TodsHackyUnprotectedPerfTimer*)&mTimerSinceStart)->SetStartTime(aDurationOnPause);
+            mCreditsPaused = false;
+            mApp->mMusic->GameMusicPause(false);
+            mTimerSinceStart.Start(aDurationOnPause);
+        });
 }
 
 //0x438530

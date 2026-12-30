@@ -30,6 +30,8 @@ public:
 		BUTTONS_FOOTER
 	};
 
+	enum { NO_RESULT = 0x7FFFFFFF };
+
 	enum
 	{
 		ID_YES		= 1000,
@@ -76,6 +78,7 @@ public:
 	int						mId;
 	bool					mIsModal;
 	int						mResult;	
+	std::function<void(int)> mResultHandler;
 
 	int						mButtonHorzSpacing;
 	int						mButtonSidePadding;
@@ -111,7 +114,10 @@ public:
 	virtual void			MouseUp(int x, int y, int theBtnNum, int theClickCount);
 	virtual void			Update();
 	virtual	bool			IsModal();
-	virtual int				WaitForResult(bool autoKill = true);
+
+	// Calls theHandler once a button was pressed and the dialog has closed. The handler gets NO_RESULT if
+	// the dialog was closed in another way.
+	void					WaitForResult(std::function<void(int)> theHandler);
 
 	virtual void			ButtonPress(int theId);
 	virtual void			ButtonDepress(int theId);

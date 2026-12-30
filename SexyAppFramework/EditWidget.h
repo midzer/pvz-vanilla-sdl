@@ -58,7 +58,6 @@ protected:
 	virtual void			ProcessKey(KeyCode theKey, SexyChar theChar);
 	SexyString&			GetDisplayString();
 	virtual void			HiliteWord();
-	void					UpdateCaretPos();
 
 public:
 	virtual void			SetFont(Font* theFont, Font* theWidthCheckFont = NULL);

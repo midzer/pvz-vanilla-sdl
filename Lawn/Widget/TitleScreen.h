@@ -37,7 +37,7 @@ public:
 	float					mBarVel;					//+0x98
 	float					mBarStartProgress;			//+0x9C
 	bool					mRegisterClicked;			//+0xA0
-	bool					mLoadingThreadComplete;		//+0xA1
+	bool					mLoadingComplete;		//+0xA1
 	int						mTitleAge;					//+0xA4
 	KeyCode					mQuickLoadKey;				//+0xA8
 	bool					mNeedRegister;				//+0xAC

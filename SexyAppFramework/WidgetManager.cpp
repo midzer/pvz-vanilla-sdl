@@ -3,7 +3,7 @@
 #include "Graphics.h"
 #include "Image.h"
 #include "KeyCodes.h"
-#include "DDImage.h"
+#include "GLImage.h"
 #include "SexyAppBase.h"
 #include "PerfTimer.h"
 #include "Debug.h"
@@ -178,7 +178,7 @@ void WidgetManager::FlushDeferredOverlayWidgets(int theMaxPriority)
 	}
 }
 
-void WidgetManager::DoMouseUps(Widget* theWidget, ulong theDownCode)
+void WidgetManager::DoMouseUps(Widget* theWidget, uint32_t theDownCode)
 {
 	int aClickCountTable[3] = { 1,-1, 3 };
 	for (int i = 0; i < 3; i++)
@@ -397,25 +397,19 @@ void WidgetManager::DrawWidgetsTo(Graphics* g)
 
 bool WidgetManager::DrawScreen()
 {
-	SEXY_AUTO_PERF("WidgetManager::DrawScreen");
-	//DWORD start = timeGetTime();
-
 	ModalFlags aModalFlags;
 	InitModalFlags(&aModalFlags);
 
 	bool drewStuff = false;	
 	
-	int aDirtyCount = 0;
-	bool hasTransients = false;
-	bool hasDirtyTransients = false;
-
-	// Survey
+	// The content of the window is lost after each frame, so either everything is drawn or nothing
+	bool isDirty = false;
 	WidgetList::iterator anItr = mWidgets.begin();
 	while (anItr != mWidgets.end())
 	{
 		Widget* aWidget = *anItr;
-		if (aWidget->mDirty)
-			aDirtyCount++;
+		if (aWidget->mDirty && aWidget->mVisible)
+			isDirty = true;
 		++anItr;
 	}
 	
@@ -425,16 +419,10 @@ bool WidgetManager::DrawScreen()
 	Graphics aScrG(mImage);
 	mCurG = &aScrG;
 
-	DDImage* aDDImage = dynamic_cast<DDImage*>(mImage);
-	bool surfaceLocked = false;
-	if (aDDImage != NULL)
-		surfaceLocked = aDDImage->LockSurface();
-
-	if (aDirtyCount > 0)
+	if (isDirty)
 	{
 		Graphics g(aScrG);
 		g.Translate(-mMouseDestRect.mX, -mMouseDestRect.mY);
-		bool is3D = mApp->Is3DAccelerated();
 
 		WidgetList::iterator anItr = mWidgets.begin();
 		while (anItr != mWidgets.end())
@@ -444,15 +432,14 @@ bool WidgetManager::DrawScreen()
 			if (aWidget == mWidgetManager->mBaseModalWidget)
 				aModalFlags.mIsOver = true;
 
-			if ((aWidget->mDirty) && (aWidget->mVisible))
+			if (aWidget->mVisible)
 			{
 				Graphics aClipG(g);
-				aClipG.SetFastStretch(!is3D);
-				aClipG.SetLinearBlend(is3D);
+				aClipG.SetFastStretch(false);
+				aClipG.SetLinearBlend(true);
 				aClipG.Translate(aWidget->mX, aWidget->mY);				
 				aWidget->DrawAll(&aModalFlags, &aClipG);
 				 
-				aDirtyCount++;
 				drewStuff = true;
 				aWidget->mDirty = false;
 			}
@@ -463,9 +450,6 @@ bool WidgetManager::DrawScreen()
 	
 	FlushDeferredOverlayWidgets(0x7FFFFFFF);
 
-	if (aDDImage != NULL && surfaceLocked)
-		aDDImage->UnlockSurface();
-
 	mCurG = NULL;
 
 	return drewStuff;
@@ -473,8 +457,6 @@ bool WidgetManager::DrawScreen()
 
 bool WidgetManager::UpdateFrame()
 {
-	SEXY_AUTO_PERF("WidgetManager::UpdateFrame");
-
 	ModalFlags aModalFlags;
 	InitModalFlags(&aModalFlags);
 
@@ -488,8 +470,6 @@ bool WidgetManager::UpdateFrame()
 
 bool WidgetManager::UpdateFrameF(float theFrac)
 {
-	SEXY_AUTO_PERF("WidgetManager::UpdateFrame");
-
 	ModalFlags aModalFlags;
 	InitModalFlags(&aModalFlags);
 

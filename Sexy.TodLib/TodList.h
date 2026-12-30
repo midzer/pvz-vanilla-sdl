@@ -23,6 +23,7 @@ struct TodAllocator
     bool                IsPointerFromAllocator(void* theItem);
     bool                IsPointerOnFreeList(void* theItem);
 };
+TodAllocator*           FindGlobalAllocator(int theSize);
 extern int gNumGlobalAllocators;
 extern TodAllocator gGlobalAllocators[MAX_GLOBAL_ALLOCATORS];
 
@@ -43,7 +44,7 @@ public:
 	TodAllocator*		mpAllocator;
 
 public:
-    TodList<T>()
+    TodList()
     {
         mHead = nullptr;
         mTail = nullptr;
@@ -51,7 +52,7 @@ public:
         mpAllocator = nullptr;
     }
 
-    ~TodList<T>()
+    ~TodList()
     {
         RemoveAll();
     }

@@ -52,6 +52,7 @@ class DefField
 public:
     const char*         mFieldName;                     //+0x0：指向 _MemVar 的名称。指向空字符数组时表示无此变量，故被作为读取结束的标志
     int                 mFieldOffset;                   //+0x4：_MemVar 在所处类中的偏移量（结合汇编理解）
+    int                 mMemoryOffset;                  // offset in memory; mFieldOffset is the one in the compiled files, which come from a 32-bit build
     DefFieldType        mFieldType;                     //+0x8：*_MemVar 的数据存储类型，不同类型的数据的读取方式也有所不同
     void*               mExtraData;                     //+0xC：额外数据。用于对 *_MemVar 中包含的指针变量进行深拷贝。
     // 若 _MemVar 为指向其他定义数据的指针型变量，则 mExtraData 为指向 _MemVar 所定义的类的定义结构图的指针；
@@ -71,16 +72,17 @@ class DefMap
 public:
     DefField*           mMapFields;                     //+0x0：结构字段的数组，记录 _DefClass 类中的各成员变量在 _DefClass 中的结构（每项记录一种结构）
     int                 mDefSize;                       //+0x4：一个 _DefClass 实例所占用的内存大小，也即后续初次读取时的读取长度，一般为 sizeof(_DefClass)
+    int                 mMemorySize;                    // size in memory; mDefSize is the one in the compiled files
     void*               (*mConstructorFunc)(void*);     //+0x8：_DefClass 类型实例的构造函数的指针
 };
 
-void* __cdecl           TodParticleDefinitionConstructor(void* thePointer); //0x5155A0
-void* __cdecl           TodEmitterDefinitionConstructor(void* thePointer);  //0x5155C0
-void* __cdecl           ParticleFieldConstructor(void* thePointer);         //0x515620
-void* __cdecl           TrailDefinitionConstructor(void* thePointer);       //0x51B7F0
-void* __cdecl           ReanimatorTransformConstructor(void* thePointer);   //0x471570
-void* __cdecl           ReanimatorTrackConstructor(void* thePointer);       //0x4715B0
-void* __cdecl           ReanimatorDefinitionConstructor(void* thePointer);  //0x4715D0
+void*           TodParticleDefinitionConstructor(void* thePointer); //0x5155A0
+void*           TodEmitterDefinitionConstructor(void* thePointer);  //0x5155C0
+void*           ParticleFieldConstructor(void* thePointer);         //0x515620
+void*           TrailDefinitionConstructor(void* thePointer);       //0x51B7F0
+void*           ReanimatorTransformConstructor(void* thePointer);   //0x471570
+void*           ReanimatorTrackConstructor(void* thePointer);       //0x4715B0
+void*           ReanimatorDefinitionConstructor(void* thePointer);  //0x4715D0
 
 //extern DefField gParticleFieldDefFields[];  //0x69E2F8
 extern DefMap gParticleFieldDefMap;  //0x69E338
@@ -126,7 +128,7 @@ class CompressedDefinitionHeader
 {
 public:
     unsigned int        mCookie;                        //+0x0：用于压缩校验的缓存值
-    unsigned long       mUncompressedSize;              //+0x4：未压缩数据的长度
+    uint                mUncompressedSize;              //+0x4：未压缩数据的长度
 };
 
 // ====================================================================================================
@@ -141,40 +143,20 @@ public:
     const char*         mDirectory;                     //+0x4：前缀对应的贴图所在文件夹，如“images\”
 };
 
-SexyString /*__cdecl*/  DefinitionGetCompiledFilePathFromXMLFilePath(const SexyString& theXMLFilePath);
-bool                    IsFileInPakFile(const SexyString& theFilePath);
-bool                    DefinitionIsCompiled(const SexyString& theXMLFilePath);
+SexyString   DefinitionGetCompiledFilePathFromXMLFilePath(const SexyString& theXMLFilePath);
 bool                    DefinitionReadCompiledFile(const SexyString& theCompiledFilePath, DefMap* theDefMap, void* theDefinition);
-void                    DefinitionFillWithDefaults(DefMap* theDefMap, void* theDefinition);
-void                    DefinitionXmlError(XMLParser* theXmlParser, char* theFormat, ...);
-bool                    DefSymbolValueFromString(DefSymbol* theSymbolMap, const char* theName, int* theResultValue);
-bool                    DefinitionReadXMLString(XMLParser* theXmlParser, SexyString& theValue);
-bool                    DefinitionReadIntField(XMLParser* theXmlParser, int* theValue);
-bool                    DefinitionReadFloatField(XMLParser* theXmlParser, float* theValue);
-bool                    DefinitionReadStringField(XMLParser* theXmlParser, const char** theValue);
-bool                    DefinitionReadEnumField(XMLParser* theXmlParser, int* theValue, DefSymbol* theSymbolMap);
-bool                    DefinitionReadVector2Field(XMLParser* theXmlParser, SexyVector2* theValue);
-bool                    DefinitionReadArrayField(XMLParser* theXmlParser, DefinitionArrayDef* theArray, DefField* theField);
-bool                    DefinitionReadFloatTrackField(XMLParser* theXmlParser, FloatParameterTrack* theTrack);
-bool                    DefinitionReadFlagField(XMLParser* theXmlParser, const SexyString& theElementName, uint* theResultValue, DefSymbol* theSymbolMap);
-bool                    DefinitionReadImageField(XMLParser* theXmlParser, Image** theImage);
-bool                    DefinitionReadFontField(XMLParser* theXmlParser, Font** theFont);
-bool                    DefinitionReadField(XMLParser* theXmlParser, DefMap* theDefMap, void* theDefinition, bool* theDone);
-bool                    DefinitionWriteCompiledFile(const SexyString& theCompiledFilePath, DefMap* theDefMap, void* theDefinition);
-bool                    DefinitionCompileFile(const SexyString theXMLFilePath, const SexyString& theCompiledFilePath, DefMap* theDefMap, void* theDefinition);
 /*inline*/ void*        DefinitionAlloc(int theSize);
 void*                   DefinitionUncompressCompiledBuffer(void* theCompressedBuffer, size_t theCompressedBufferSize, size_t& theUncompressedSize, const SexyString& theCompiledFilePath);
-uint /*__cdecl*/        DefinitionCalcHashSymbolMap(int aSchemaHash, DefSymbol* theSymbolMap);
-uint /*__cdecl*/        DefinitionCalcHashDefMap(int aSchemaHash, DefMap* theDefMap, TodList<DefMap*>& theProgressMaps);
-uint /*__cdecl*/        DefinitionCalcHash(DefMap* theDefMap);
-bool                    DefReadFromCacheString(void*& theReadPtr, char** theString);
-bool                    DefReadFromCacheArray(void*& theReadPtr, DefinitionArrayDef* theArray, DefMap* theDefMap);
-bool                    DefReadFromCacheImage(void*& theReadPtr, Image** theImage);
-bool                    DefReadFromCacheFont(void*& theReadPtr, Font** theFont);
-bool                    DefReadFromCacheFloatTrack(void*& theReadPtr, FloatParameterTrack* theTrack);
-bool                    DefMapReadFromCache(void*& theReadPtr, DefMap* theDefMap, void* theDefinition);
+uint         DefinitionCalcHashSymbolMap(int aSchemaHash, DefSymbol* theSymbolMap);
+uint         DefinitionCalcHashDefMap(int aSchemaHash, DefMap* theDefMap, TodList<DefMap*>& theProgressMaps);
+uint         DefinitionCalcHash(DefMap* theDefMap);
+bool                    DefReadFromCacheString(const uchar*& theReadPtr, char** theString);
+bool                    DefReadFromCacheArray(const uchar*& theReadPtr, DefinitionArrayDef* theArray, DefMap* theDefMap);
+bool                    DefReadFromCacheImage(const uchar*& theReadPtr, Image** theImage);
+bool                    DefReadFromCacheFont(const uchar*& theReadPtr, Font** theFont);
+bool                    DefReadFromCacheFloatTrack(const uchar*& theReadPtr, FloatParameterTrack* theTrack);
+bool                    DefMapReadFromCache(const uchar*& theReadPtr, DefMap* theDefMap, void* theDefinition);
 bool                    DefinitionCompileAndLoad(const SexyString& theXMLFilePath, DefMap* theDefMap, void* theDefinition);
-bool                    DefinitionLoadMap(XMLParser* theXmlParser, DefMap* theDefMap, void* theDefinition);
 bool                    DefinitionLoadImage(Image** theImage, const SexyString& theName);
 bool                    DefinitionLoadFont(Font** theFont, const SexyString& theName);
 bool                    DefinitionLoadXML(const SexyString& theFilename, DefMap* theDefMap, void* theDefinition);

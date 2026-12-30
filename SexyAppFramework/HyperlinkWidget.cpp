@@ -1,8 +1,8 @@
 #include "HyperlinkWidget.h"
 #include "Graphics.h"
 #include "ImageFont.h"
-#include "SysFont.h"
 #include "WidgetManager.h"
+#include "SexyAppBase.h"
 
 using namespace Sexy;
 
@@ -19,7 +19,7 @@ HyperlinkWidget::HyperlinkWidget(int theId, ButtonListener* theButtonListener) :
 void HyperlinkWidget::Draw(Graphics* g)
 {
 	if (mFont == NULL)
-		mFont = new SysFont(mWidgetManager->mApp, "Arial Unicode MS", 10); //baz changed
+		mFont = gSexyAppBase->GetDefaultFont(); //baz changed
 
 	int aFontX = (mWidth - mFont->StringWidth(mLabel))/2;
 	int aFontY = (mHeight + mFont->GetAscent())/2 - 1;

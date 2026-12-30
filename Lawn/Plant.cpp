@@ -2,7 +2,7 @@
 #include "Plant.h"
 #include "Board.h"
 #include "Zombie.h"
-#include "Cutscene.h"
+#include "CutScene.h"
 #include "GridItem.h"
 #include "ZenGarden.h"
 #include "Challenge.h"
@@ -4079,15 +4079,7 @@ void Plant::Draw(Graphics* g)
             Reanimation* aBodyReanim = mApp->ReanimationTryToGet(mBodyReanimID);
             if (aBodyReanim)
             {
-                if (!mApp->Is3DAccelerated() && mSeedType == SeedType::SEED_FLOWERPOT && IsOnBoard() && 
-                    aBodyReanim->mAnimRate == 0.0f && aBodyReanim->IsAnimPlaying("anim_idle"))
-                {
-                    mApp->mReanimatorCache->DrawCachedPlant(g, aOffsetX, aOffsetY, mSeedType, DrawVariation::VARIATION_NORMAL);
-                }
-                else
-                {
-                    aBodyReanim->Draw(g);
-                }
+                aBodyReanim->Draw(g);
             }
         }
         else

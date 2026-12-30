@@ -2,7 +2,7 @@
 #include "Plant.h"
 #include "Zombie.h"
 #include "GridItem.h"
-#include "Cutscene.h"
+#include "CutScene.h"
 #include "Challenge.h"
 #include "LawnMower.h"
 #include "SeedPacket.h"
@@ -1654,36 +1654,37 @@ void CutScene::AdvanceCrazyDaveDialog(bool theJustSkipping)
 		aDialog->mX += 120;
 		aDialog->mY += 130;
 		mBoard->ShowCoinBank(100);
-		// 等待返回选择的选项
-		int aResult = aDialog->WaitForResult();
-		if (aResult == Dialog::ID_YES)
+		aDialog->WaitForResult([this, aCost, aMessageIndex](int aResult)
 		{
-			mApp->mPlayerInfo->AddCoins(-aCost);
-			mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PACKET_UPGRADE]++;
-			mApp->WriteCurrentUserConfig();
-			mBoard->mSeedBank->UpdateWidth();
+			if (aResult == Dialog::ID_YES)
+			{
+				mApp->mPlayerInfo->AddCoins(-aCost);
+				mApp->mPlayerInfo->mPurchases[(int)StoreItem::STORE_ITEM_PACKET_UPGRADE]++;
+				mApp->WriteCurrentUserConfig();
+				mBoard->mSeedBank->UpdateWidth();
 
-			if (aMessageIndex == 1503)
-			{
-				mApp->CrazyDaveTalkIndex(1510);
+				if (aMessageIndex == 1503)
+				{
+					mApp->CrazyDaveTalkIndex(1510);
+				}
+				else if (aMessageIndex == 1553)
+				{
+					mApp->CrazyDaveTalkIndex(1560);
+				}
 			}
-			else if (aMessageIndex == 1533)
+			else
 			{
-				mApp->CrazyDaveTalkIndex(1560);
+				mApp->mPlayerInfo->mDidntPurchasePacketUpgrade++;
+				if (aMessageIndex == 1503)
+				{
+					mApp->CrazyDaveTalkIndex(1520);
+				}
+				else if (aMessageIndex == 1553)
+				{
+					mApp->CrazyDaveTalkIndex(1570);
+				}
 			}
-		}
-		else
-		{
-			mApp->mPlayerInfo->mDidntPurchasePacketUpgrade++;
-			if (aMessageIndex == 1503)
-			{
-				mApp->CrazyDaveTalkIndex(1520);
-			}
-			else if (aMessageIndex == 1553)
-			{
-				mApp->CrazyDaveTalkIndex(1570);
-			}
-		}
+		});
 	}
 	// “当然不是我，是你！”
 	if (aMessageIndex == 406)
@@ -1732,21 +1733,24 @@ void CutScene::KeyDown(KeyCode theKey)
 			mApp->PlaySample(SOUND_PAUSE);
 			mApp->mMusic->GameMusicPause(true);
 
-			int aResult = mApp->LawnMessageBox(
+			mApp->LawnMessageBox(
 				Dialogs::DIALOG_MESSAGE, 
 				_S("[UPSELL_PAUSE_HEADER]"), 
 				_S("[UPSELL_PAUSE_BODY]"), 
 				_S("[UPSELL_RESUME_BUTTON]"), 
 				_S("[MAIN_MENU_BUTTON]"), 
-				Dialog::BUTTONS_YES_NO
-			);
-			if (aResult == Dialog::ID_NO)
-			{
-				mApp->KillCreditScreen();
-				mApp->DoBackToMain();
-			}
+				Dialog::BUTTONS_YES_NO,
+				[anApp = mApp](int theResult)
+				{
+					if (theResult == Dialog::ID_NO)
+					{
+						anApp->KillCreditScreen();
+						anApp->DoBackToMain();
+					}
 
-			mApp->mMusic->GameMusicPause(false);
+					anApp->mMusic->GameMusicPause(false);
+				}
+			);
 		}
 	}
 	else

@@ -1,81 +1,36 @@
 #ifndef __SEXYAPPFRAMEWORK_COMMON_H__
 #define __SEXYAPPFRAMEWORK_COMMON_H__
 
-#pragma warning(disable:4786)
-#pragma warning(disable:4503)
 
-#undef _WIN32_WINNT
-#undef WIN32_LEAN_AND_MEAN
 
-#define WIN32_LEAN_AND_MEAN
-#define _WIN32_WINNT 0x0500
-#undef _UNICODE
-#undef UNICODE
+#include <SDL.h>
 
-#include <string>
-#include <vector>
-#include <set>
-#include <map>
-#include <list>
 #include <algorithm>
+#include <cmath>
+#include <cstdarg>
+#include <cstddef>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
-
-#include <windows.h>
-#include <shellapi.h> 
-#include <mmsystem.h>
-#include "ModVal.h"
-
-#ifdef _USE_WIDE_STRING
-
-typedef std::wstring		SexyString;
-#define _S(x)				L ##x
-
-
-#define sexystrncmp			wcsncmp
-#define sexystrcmp			wcscmp
-#define sexystricmp			wcsicmp
-#define sexysscanf			swscanf
-#define sexyatoi			_wtoi
-#define sexystrcpy			wcscpy
-
-#define SexyStringToStringFast(x)	WStringToString(x)
-#define SexyStringToWStringFast(x)	(x)
-#define StringToSexyStringFast(x)	StringToWString(x)
-#define WStringToSexyStringFast(x)	(x)
-
-#ifndef SEXYFRAMEWORK_NO_REDEFINE_WIN_API
-// Redefine the functions and structs we need to be wide-string
-#undef CreateWindowEx
-#undef RegisterClass
-#undef MessageBox
-#undef ShellExecute
-#undef GetTextExtentPoint32
-#undef RegisterWindowMessage
-#undef CreateMutex
-#undef DrawTextEx
-#undef TextOut
-
-#define CreateWindowEx				CreateWindowExW
-#define RegisterClass				RegisterClassW
-#define WNDCLASS					WNDCLASSW
-#define MessageBox					MessageBoxW
-#define ShellExecute				ShellExecuteW
-#define GetTextExtentPoint32		GetTextExtentPoint32W
-#define RegisterWindowMessage		RegisterWindowMessageW
-#define CreateMutex					CreateMutexW
-#define DrawTextEx					DrawTextExW
-#define TextOut						TextOutW
-#endif
-
-#else
+#include <cstring>
+#include <ctime>
+#include <cwctype>
+#include <functional>
+#include <list>
+#include <map>
+#include <memory>
+#include <set>
+#include <string>
+#include <strings.h>
+#include <type_traits>
+#include <vector>
 
 typedef std::string			SexyString;
 #define _S(x)				x
 
-
 #define sexystrncmp			strncmp
 #define sexystrcmp			strcmp
-#define sexystricmp			stricmp
+#define sexystricmp			strcasecmp
 #define sexysscanf			sscanf
 #define sexyatoi			atoi
 #define sexystrcpy			strcpy
@@ -84,8 +39,6 @@ typedef std::string			SexyString;
 #define SexyStringToWStringFast(x)	StringToWString(x)
 #define StringToSexyStringFast(x)	(x)
 #define WStringToSexyStringFast(x)	WStringToString(x)
-
-#endif
 
 #define LONG_BIGE_TO_NATIVE(l) (((l >> 24) & 0xFF) | ((l >> 8) & 0xFF00) | ((l << 8) & 0xFF0000) | ((l << 24) & 0xFF000000))
 #define WORD_BIGE_TO_NATIVE(w) (((w >> 8) & 0xFF) | ((w << 8) & 0xFF00))
@@ -97,32 +50,42 @@ typedef std::string			SexyString;
 typedef unsigned char uchar;
 typedef unsigned short ushort;
 typedef unsigned int uint;
-typedef unsigned long ulong;
-typedef __int64 int64;
+typedef int64_t int64;
 
 typedef std::map<std::string, std::string>		DefinesMap;
 typedef std::map<std::wstring, std::wstring>	WStringWStringMap;
 typedef SexyString::value_type					SexyChar;
 #define HAS_SEXYCHAR
 
+// The original code mixes argument types in min/max, which std::min/max do not allow.
+template <class A, class B> constexpr typename std::common_type<A, B>::type min(A a, B b)
+{
+	typedef typename std::common_type<A, B>::type T;
+	return T(b) < T(a) ? T(b) : T(a);
+}
+template <class A, class B> constexpr typename std::common_type<A, B>::type max(A a, B b)
+{
+	typedef typename std::common_type<A, B>::type T;
+	return T(a) < T(b) ? T(b) : T(a);
+}
+
+constexpr uint32_t LoWord(uint32_t theValue) { return theValue & 0xFFFF; }
+constexpr uint32_t HiWord(uint32_t theValue) { return theValue >> 16; }
+constexpr uint32_t MakeLong(uint32_t theLow, uint32_t theHigh) { return (theLow & 0xFFFF) | (theHigh << 16); }
+
 namespace Sexy
 {
 
-const ulong SEXY_RAND_MAX = 0x7FFFFFFF;
+const uint32_t SEXY_RAND_MAX = 0x7FFFFFFF;
 
 extern bool			gDebug;
-extern HINSTANCE	gHInstance;
 
 int					Rand();
 int					Rand(int range);
 float				Rand(float range);
-void				SRand(ulong theSeed);
+void				SRand(uint32_t theSeed);
 extern std::string	vformat(const char* fmt, va_list argPtr);
-extern std::wstring	vformat(const wchar_t* fmt, va_list argPtr);
 extern std::string	StrFormat(const char* fmt ...);
-extern std::wstring	StrFormat(const wchar_t* fmt ...);
-bool				CheckFor98Mill();
-bool				CheckForVista();
 std::string			GetAppDataFolder();
 void				SetAppDataFolder(const std::string& thePath);
 std::string			URLEncode(const std::string& theString);
@@ -166,7 +129,6 @@ time_t				GetFileDate(const std::string& theFileName);
 std::string			GetCurDir();
 std::string			GetFullPath(const std::string& theRelPath);
 std::string			GetPathFrom(const std::string& theRelPath, const std::string& theDir);
-bool				AllowAllAccess(const std::string& theFileName);
 
 
 inline void			inlineUpper(std::string &theData)
@@ -223,7 +185,7 @@ inline void			inlineTrim(std::string &theData, const std::string& theChars = " \
 	inlineLTrim(theData, theChars);
 }
 
-struct StringLessNoCase { bool operator()(const std::string &s1, const std::string &s2) const { return _stricmp(s1.c_str(),s2.c_str())<0; } };
+struct StringLessNoCase { bool operator()(const std::string &s1, const std::string &s2) const { return strcasecmp(s1.c_str(),s2.c_str())<0; } };
 
 }
 

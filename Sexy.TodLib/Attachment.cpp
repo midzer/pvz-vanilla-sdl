@@ -498,6 +498,14 @@ void Attachment::AttachmentDie()
 {
 	TOD_ASSERT(gEffectSystem);
 
+	// The other holders are already gone when the effect system shuts down
+	if (!gEffectSystem->mParticleHolder || !gEffectSystem->mTrailHolder || !gEffectSystem->mReanimationHolder || !gEffectSystem->mAttachmentHolder)
+	{
+		mNumEffects = 0;
+		mDead = true;
+		return;
+	}
+
 	DataArray<TodParticleSystem>& aParticleSystems = gEffectSystem->mParticleHolder->mParticleSystems;
 	DataArray<Trail>& aTrails = gEffectSystem->mTrailHolder->mTrails;
 	DataArray<Reanimation>& aReanimations = gEffectSystem->mReanimationHolder->mReanimations;

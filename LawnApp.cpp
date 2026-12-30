@@ -1,9 +1,10 @@
 #include <time.h>
 #include "LawnApp.h"
+#include "SexyAppFramework/ImageFont.h"
 #include "Lawn/Board.h"
 #include "Lawn/Plant.h"
 #include "Lawn/Zombie.h"
-#include "Lawn/Cutscene.h"
+#include "Lawn/CutScene.h"
 #include "GameConstants.h"
 #include "Lawn/Challenge.h"
 #include "Lawn/ZenGarden.h"
@@ -16,7 +17,6 @@
 #include "Lawn/System/PlayerInfo.h"
 #include "Lawn/System/PoolEffect.h"
 #include "Lawn/System/ProfileMgr.h"
-#include "Lawn/System/PopDRMComm.h"
 #include "Lawn/Widget/GameButton.h"
 #include "Sexy.TodLib/Reanimator.h"
 #include "Lawn/Widget/UserDialog.h"
@@ -43,9 +43,7 @@
 #include "SexyAppFramework/ResourceManager.h"
 
 #include "SexyAppFramework/Checkbox.h"
-#include "SexyAppFramework/BassMusicInterface.h"
 #include "SexyAppFramework/Dialog.h"
-#include "SexyAppFramework/resource.h"
 
 bool gIsPartnerBuild = false;
 bool gSlowMo = false;  //0x6A9EAA
@@ -104,38 +102,31 @@ LawnApp::LawnApp()
 	mCloseRequest = false;
 	mWidth = BOARD_WIDTH;
 	mHeight = BOARD_HEIGHT;
-	mFullscreenBits = 32;
 	mAppCounter = 0;
-	mAppRandSeed = _time64(nullptr);
+	mAppRandSeed = time(nullptr);
 	mTrialType = TrialType::TRIALTYPE_NONE;
 	mDebugTrialLocked = false;
 	mMuteSoundsForCutscene = false;
 	mMusicVolume = 0.85;
 	mSfxVolume = 0.5525;
-	mAutoStartLoadingThread = false;
 	mDebugKeysEnabled = false;
 	mProdName = "PlantsVsZombies";
 	std::string aTitleName = "Plants vs. Zombies";
-#ifdef _DEBUG
-	aTitleName += " BETA ";
-	aTitleName += mProductVersion;
-#endif
 
 	mTitle = StringToSexyStringFast(aTitleName);
-	mCustomCursorsEnabled = false;
 	mPlayerInfo = nullptr;
 	mLastLevelStats = new LevelStats();
 	mFirstTimeGameSelector = true;
 	mGameMode = GameMode::GAMEMODE_ADVENTURE;
 	mEasyPlantingCheat = false;
-	mAutoEnable3D = true;
 	Tod_SWTri_AddAllDrawTriFuncs();
 	mLoadingZombiesThreadCompleted = true;
 	mGamesPlayed = 0;
 	mMaxExecutions = 0;
 	mMaxPlays = 0;
 	mMaxTime = 0;
-	mCompletedLoadingThreadTasks = 0;
+	mLoadingStage = 0;
+	mLoadingPosition = 0;
 	mProfileMgr = new ProfileMgr();
 	mRegisterResourcesLoaded = false;
 	mTodCheatKeys = false;
@@ -144,8 +135,6 @@ LawnApp::LawnApp()
 	mCrazyDaveBlinkCounter = 0;
 	mCrazyDaveBlinkReanimID = ReanimationID::REANIMATIONID_NULL;
 	mCrazyDaveMessageIndex = -1;
-	mBigArrowCursor = LoadCursor(GetModuleHandle(nullptr), MAKEINTRESOURCE(IDC_CURSOR1));
-	mDRM = nullptr;
 }
 
 //0x44EDD0、0x44EDF0
@@ -245,20 +234,11 @@ LawnApp::~LawnApp()
 	delete mLastLevelStats;
 
 	mResourceManager->DeleteResources("");
-#ifdef _DEBUG
-	BetaSubmit(true);
-#endif
 }
 
 //0x44F200
 void LawnApp::Shutdown()
 {
-	if (!mLoadingThreadCompleted)
-	{
-		mLoadingFailed = true;
-		return;
-	}
-
 	if (!mShutdown)
 	{
 		for (int i = 0; i < Dialogs::NUM_DIALOGS; i++)
@@ -308,14 +288,7 @@ void LawnApp::Shutdown()
 		ReanimatorFreeDefinitions();
 		TrailFreeDefinitions();
 		FreeGlobalAllocators();
-		UpdateRegisterInfo();
 		SexyAppBase::Shutdown();
-
-		if (mDRM)
-		{
-			delete mDRM;
-		}
-		mDRM = nullptr;
 	}
 }
 
@@ -326,9 +299,6 @@ void LawnApp::KillBoard()
 	KillSeedChooserScreen();
 	if (mBoard)
 	{
-#ifdef _DEBUG
-		BetaRecordLevelStats();
-#endif
 		mBoard->DisposeBoard();
 		mWidgetManager->RemoveWidget(mBoard);
 		SafeDeleteWidget(mBoard);
@@ -373,21 +343,15 @@ void LawnApp::LostFocus()
 }
 
 //0x44F480
-void LawnApp::WriteToRegistry()
+void LawnApp::WriteSettings()
 {
 	if (mPlayerInfo)
 	{
-		RegistryWriteString("CurUser", SexyStringToStringFast(mPlayerInfo->mName));
+		WriteSettingString("CurUser", SexyStringToStringFast(mPlayerInfo->mName));
 		mPlayerInfo->SaveDetails();
 	}
 
-	SexyAppBase::WriteToRegistry();
-}
-
-//0x44F530
-void LawnApp::ReadFromRegistry()
-{
-	SexyApp::ReadFromRegistry();
+	SexyAppBase::WriteSettings();
 }
 
 //0x44F540
@@ -597,7 +561,7 @@ void LawnApp::KillStoreScreen()
 	if (GetDialog(Dialogs::DIALOG_STORE))
 	{
 		KillDialog(Dialogs::DIALOG_STORE);
-		ClearUpdateBacklog(false);
+		ClearUpdateBacklog();
 	}
 }
 
@@ -737,7 +701,7 @@ void LawnApp::DoPauseDialog()
 }
 
 //0x4504B0
-int LawnApp::LawnMessageBox(int theDialogId, const SexyChar* theHeaderName, const SexyChar* theLinesName, const SexyChar* theButton1Name, const SexyChar* theButton2Name, int theButtonMode)
+void LawnApp::LawnMessageBox(int theDialogId, const SexyChar* theHeaderName, const SexyChar* theLinesName, const SexyChar* theButton1Name, const SexyChar* theButton2Name, int theButtonMode, std::function<void(int)> theHandler)
 {
 	Widget* aOldFocus = mWidgetManager->mFocusWidget;
 
@@ -752,10 +716,13 @@ int LawnApp::LawnMessageBox(int theDialogId, const SexyChar* theHeaderName, cons
 	}
 
 	mWidgetManager->SetFocus(aDialog);
-	int aResult = aDialog->WaitForResult(true);
-	mWidgetManager->SetFocus(aOldFocus);
-
-	return aResult;
+	aDialog->WaitForResult([this, aOldFocus, theHandler](int theResult)
+	{
+		if (aOldFocus == nullptr || mWidgetManager->HasWidget(aOldFocus))
+			mWidgetManager->SetFocus(aOldFocus);
+		if (theHandler)
+			theHandler(theResult);
+	});
 }
 
 //0x450770
@@ -1103,9 +1070,7 @@ bool LawnApp::KillNewOptionsDialog()
 	if (aNewOptionsDialog == nullptr)
 		return false;
 
-	bool wantWindowed = !aNewOptionsDialog->mFullscreenCheckbox->IsChecked();
-	bool want3D = aNewOptionsDialog->mHardwareAccelerationCheckbox->IsChecked();
-	SwitchScreenMode(wantWindowed, want3D, false);
+	SwitchScreenMode(!aNewOptionsDialog->mFullscreenCheckbox->IsChecked());
 
 	KillDialog(Dialogs::DIALOG_NEWOPTIONS);
 	ClearUpdateBacklog();
@@ -1118,7 +1083,7 @@ bool LawnApp::KillAlmanacDialog()
 	if (GetDialog(Dialogs::DIALOG_ALMANAC))
 	{
 		KillDialog(Dialogs::DIALOG_ALMANAC);
-		ClearUpdateBacklog(false);
+		ClearUpdateBacklog();
 		return true;
 	}
 
@@ -1190,45 +1155,18 @@ void LawnApp::ShowResourceError(bool doExit)
 	SexyAppBase::ShowResourceError(doExit);
 }
 
-void BetaSubmitFunc()
-{
-	if (gLawnApp)
-	{
-		gLawnApp->BetaSubmit(false);
-	}
-}
-
 //0x451880
 void LawnApp::Init()
 {
-	DoParseCmdLine();
-	if (!mTodCheatKeys)
-	{
-		mOnlyAllowOneCopyToRun = true;
-	}
-
-	//if (!gSexyCache->Connected() &&
-	//	gLawnApp->mTodCheatKeys &&
-	//	MessageBox(gLawnApp->mHWnd, _S("Start SexyCache now?"), _S("SexyCache"), MB_YESNO) == IDYES &&
-	//	WinExec("SexyCache.exe", SW_MINIMIZE) >= 32)
-	//{
-	//	gSexyCache = SexyCache();
-	//}
-	//if (gSexyCache->Connected() && !gLawnApp->mTodCheatKeys)
-	//{
-	//	gSexyCache->Disconnect();
-	//}
-
-	mSessionID = _time32(nullptr);
+	mSessionID = time(nullptr);
 	mPlayTimeActiveSession = 0;
 	mPlayTimeInactiveSession = 0;
 	mBoardResult = BoardResult::BOARDRESULT_NONE;
 	mSawYeti = false;
 
-	SexyApp::Init();
+	SexyAppBase::Init();
 #ifdef _DEBUG
 	TodAssertInitForApp();
-	gBetaSubmitFunc = BetaSubmitFunc;
 	TodLog("session id: %u", mSessionID);
 #endif
 
@@ -1249,7 +1187,7 @@ void LawnApp::Init()
 	mProfileMgr->Load();
 
 	std::string aCurUser;
-	if (mPlayerInfo == nullptr && RegistryReadString("CurUser", &aCurUser))
+	if (mPlayerInfo == nullptr && ReadSettingString("CurUser", &aCurUser))
 	{
 		mPlayerInfo = mProfileMgr->GetProfile(StringToSexyStringFast(aCurUser));
 	}
@@ -1314,43 +1252,6 @@ void LawnApp::Init()
 	TodTrace("loading: 'loaderbar' %d ms", aDuration);
 #endif
 	mTimer.Start();
-}
-
-//0x4522A0
-bool LawnApp::ChangeDirHook(const char* theIntendedPath)
-{
-	return false;
-}
-
-//0x4522B0
-void LawnApp::Start()
-{
-	if (mLoadingFailed)
-		return;
-
-	SexyAppBase::Start();
-}
-
-//0x4522C0
-bool LawnApp::DebugKeyDown(int theKey)
-{
-	return SexyAppBase::DebugKeyDown(theKey);
-}
-
-//0x4522E0
-void LawnApp::HandleCmdLineParam(const std::string& theParamName, const std::string& theParamValue)
-{
-	if (theParamName == "-tod")
-	{
-#ifdef _DEBUG
-		mTodCheatKeys = true;
-		mDebugKeysEnabled = true;
-#endif
-	}
-	else
-	{
-		SexyApp::HandleCmdLineParam(theParamName, theParamValue);
-	}
 }
 
 //0x452310
@@ -1529,7 +1430,7 @@ void LawnApp::UpdatePlayTimeStats()
 {
 	static int aLastTime = -1;
 
-	int aTickCount = GetTickCount();
+	int aTickCount = SDL_GetTicks();
 	int aSession = (aTickCount - aLastTime) / 1000;
 
 	if (mPlayerInfo && !mPlayerInfo->mHasUsedCheatKeys && !mDebugKeysEnabled && mTodCheatKeys)
@@ -1581,6 +1482,12 @@ void LawnApp::UpdatePlayTimeStats()
 //0x452650
 void LawnApp::UpdateFrames()
 {
+	if (mCloseRequest)
+	{
+		Shutdown();
+		return;
+	}
+
 	if ((!mActive || mMinimized) && mBoard)
 	{
 		mBoard->ResetFPSStats();
@@ -1617,10 +1524,10 @@ void LawnApp::UpdateFrames()
 			mBoard->ProcessDeleteQueue();
 		}
 
-		SexyApp::UpdateFrames();
+		SexyAppBase::UpdateFrames();
 
 		mMusic->MusicUpdate();
-		if (mLoadingThreadCompleted && mEffectSystem)
+		if (mEffectSystem)
 		{
 			mEffectSystem->ProcessDeleteQueue();
 		}
@@ -1642,103 +1549,107 @@ void LawnApp::ToggleFastMo()
 	gFastMo = !gFastMo;
 }
 
-//0x452740
-void LawnApp::LoadGroup(const char* theGroupName, int theGroupAveMsToLoad)
+// Loads one resource. Returns true once the whole group is there.
+bool LawnApp::LoadGroupStep(const char* theGroupName, int theGroupAveMsToLoad)
 {
-	PerfTimer aTimer;
-	aTimer.Start();
-
-	mResourceManager->StartLoadResources(theGroupName);
-	while (!mShutdown && !mCloseRequest && !mLoadingFailed && TodLoadNextResource())
+	if (mLoadingPosition == 0)
 	{
-		mCompletedLoadingThreadTasks += theGroupAveMsToLoad;
+		mResourceManager->StartLoadResources(theGroupName);
+		mLoadingPosition = 1;
 	}
 
-	if (mShutdown || mCloseRequest)
-		return;
+	if (TodLoadNextResource())
+	{
+		mCompletedLoadingTasks += theGroupAveMsToLoad;
+		return false;
+	}
 
 	if (mResourceManager->HadError() || !ExtractResourcesByName(mResourceManager, theGroupName))
 	{
-		ShowResourceError();
 		mLoadingFailed = true;
 	}
-
-	int aTotalGroupWeight = mResourceManager->GetNumResources(theGroupName) * theGroupAveMsToLoad;
-	int aGroupTime = max(aTimer.GetDuration(), 0);
-	TraceLoadGroup(theGroupName, aGroupTime, aTotalGroupWeight, theGroupAveMsToLoad);
+	return true;
 }
 
 //0x4528E0
-void LawnApp::LoadingThreadProc()
+bool LawnApp::LoadingStep()
 {
-	if (!TodLoadResources("LoaderBar"))
-		return;
+	bool aStageDone = true;
 
-	TodStringListLoad("Properties\\LawnStrings.txt");
-
-	if (mTitleScreen)
+	switch (mLoadingStage)
 	{
-		mTitleScreen->mLoaderScreenIsLoaded = true;
+	case 0:
+	{
+		if (!TodLoadResources("LoaderBar"))
+		{
+			mLoadingFailed = true;
+			return false;
+		}
+
+		TodStringListLoad("Properties\\LawnStrings.txt");
+
+		if (mTitleScreen)
+		{
+			mTitleScreen->mLoaderScreenIsLoaded = true;
+		}
+
+		mNumLoadingTasks += mResourceManager->GetNumResources("LoadingFonts") * 54;
+		mNumLoadingTasks += mResourceManager->GetNumResources("LoadingImages") * 9;
+		mNumLoadingTasks += mResourceManager->GetNumResources("LoadingSounds") * 54;
+		mNumLoadingTasks += 636;
+		mNumLoadingTasks += GetNumPreloadingTasks();
+		mNumLoadingTasks += mMusic->GetNumLoadingTasks();
+		break;
 	}
 
-	const char* groups[] = { "LoadingFonts", "LoadingImages", "LoadingSounds" };
-	int group_ave_ms_to_load[] = { 54, 9, 54 };
-	for (int i = 0; i < 3; i++)
-	{
-		mNumLoadingThreadTasks += mResourceManager->GetNumResources(groups[i]) * group_ave_ms_to_load[i];
+	case 1:
+		aStageDone = LoadGroupStep("LoadingImages", 9);
+		break;
+
+	case 2:
+		aStageDone = LoadGroupStep("LoadingFonts", 54);
+		break;
+
+	case 3:
+		mMusic->LoadMusicStep(0);
+		break;
+
+	case 4:
+		mMusic->LoadMusicStep(1);
+		break;
+
+	case 5:
+		mPoolEffect = new PoolEffect();
+		mPoolEffect->PoolEffectInitialize();
+		mZenGarden = new ZenGarden();
+		mReanimatorCache = new ReanimatorCache();
+		mReanimatorCache->ReanimatorCacheInitialize();
+		TodFoleyInitialize(gLawnFoleyParamArray, LENGTH(gLawnFoleyParamArray));
+		TrailLoadDefinitions(gLawnTrailArray, LENGTH(gLawnTrailArray));
+		break;
+
+	case 6:
+		TodParticleLoadDefinitions(gLawnParticleArray, LENGTH(gLawnParticleArray));
+		break;
+
+	case 7:
+		aStageDone = PreloadForUserStep(mLoadingPosition++);
+		break;
+
+	case 8:
+		aStageDone = LoadGroupStep("LoadingSounds", 54);
+		break;
+
+	default:
+		return true;
 	}
-	mNumLoadingThreadTasks += 636;
-	mNumLoadingThreadTasks += GetNumPreloadingTasks();
-	mNumLoadingThreadTasks += mMusic->GetNumLoadingTasks();
 
-	PerfTimer aTimer;
-	aTimer.Start();
-
-	TodHesitationTrace("start loading");
-	TodHesitationBracket aHesitationResources("Resources");
-	TodHesitationTrace("loading thread start");
-
-	LoadGroup("LoadingImages", 9);
-	LoadGroup("LoadingFonts", 54);
-	if (mLoadingFailed || mShutdown || mCloseRequest)
-		return;
-
-	aHesitationResources.EndBracket();
-	TodTrace("loading '%s' %d ms", "resources", (int)aTimer.GetDuration());
-
-	mMusic->MusicInit();
-	int aDuration = max(aTimer.GetDuration(), 0);
-	aTimer.Start();
-
-	mPoolEffect = new PoolEffect();
-	mPoolEffect->PoolEffectInitialize();
-	mZenGarden = new ZenGarden();
-	mReanimatorCache = new ReanimatorCache();
-	mReanimatorCache->ReanimatorCacheInitialize();
-	TodFoleyInitialize(gLawnFoleyParamArray, LENGTH(gLawnFoleyParamArray));
-
-	TodTrace("loading '%s' %d ms", "stuff", (int)aTimer.GetDuration());
-	aTimer.Start();
-
-	TrailLoadDefinitions(gLawnTrailArray, LENGTH(gLawnTrailArray));
-	TodTrace("loading '%s' %d ms", "trail", (int)aTimer.GetDuration());
-	aTimer.Start();
-	TodHesitationTrace("trail");
-	
-	TodParticleLoadDefinitions(gLawnParticleArray, LENGTH(gLawnParticleArray));
-	aDuration = max(aTimer.GetDuration(), 0);
-	aTimer.Start();
-
-	PreloadForUser();
-	if (mLoadingFailed || mShutdown || mCloseRequest)
-		return;
-
-	aDuration = max(aTimer.GetDuration(), 0);
-	aTimer.Start();
-
-	GetNumPreloadingTasks();
-	LoadGroup("LoadingSounds", 54);
-	TodHesitationTrace("finished loading");
+	if (aStageDone)
+	{
+		mLoadingStage++;
+		mLoadingPosition = 0;
+	}
+	return false;
 }
 
 //0x452C60
@@ -1754,10 +1665,6 @@ void LawnApp::FastLoad(GameMode theGameMode)
 	}
 }
 
-void LawnApp::LoadingThreadCompleted()
-{
-}
-
 //0x452CB0
 void LawnApp::LoadingCompleted()
 {
@@ -1770,45 +1677,6 @@ void LawnApp::LoadingCompleted()
 	ShowGameSelector();
 }
 
-//0x452D80
-void LawnApp::URLOpenFailed(const std::string& theURL)
-{
-	SexyAppBase::URLOpenFailed(theURL);
-	KillDialog(Dialogs::DIALOG_OPENURL_WAIT);
-	CopyToClipboard(theURL);
-
-	std::string aString = 
-		"Please open the following URL in your browser\n\n" + 
-		theURL + 
-		"\n\nFor your convenience, this URL has already been copied to your clipboard.";
-
-	DoDialog(Dialogs::DIALOG_OPENURL_WAIT, true, _S("Open Browser"), _S("OK"), StringToSexyStringFast(aString), Dialog::BUTTONS_FOOTER);
-}
-
-//0x452EE0
-void LawnApp::URLOpenSucceeded(const std::string& theURL)
-{
-	SexyAppBase::URLOpenSucceeded(theURL);
-	KillDialog(Dialogs::DIALOG_OPENURL_WAIT);
-}
-
-//0x452F00
-bool LawnApp::OpenURL(const std::string& theURL, bool shutdownOnOpen)
-{
-	DoDialog(
-		Dialogs::DIALOG_OPENURL_WAIT, 
-		true, 
-		_S("Opening Browser"), 
-		_S("Opening Browser"), 
-		_S(""), 
-		Dialog::BUTTONS_NONE
-	);
-
-	DrawDirtyStuff();
-
-	return SexyAppBase::OpenURL(theURL, shutdownOnOpen);
-}
-
 //0x453040
 void LawnApp::ConfirmQuit()
 {
@@ -1817,12 +1685,6 @@ void LawnApp::ConfirmQuit()
 	LawnDialog* aDialog = (LawnDialog*)DoDialog(Dialogs::DIALOG_QUIT, true, aHeader, aBody, _S(""), Dialog::BUTTONS_OK_CANCEL);
 	aDialog->mLawnYesButton->mLabel = TodStringTranslate(_S("[QUIT_BUTTON]"));
 	CenterDialog(aDialog, aDialog->mWidth, aDialog->mHeight);
-}
-
-//0x4531D0
-void LawnApp::PreDisplayHook()
-{
-	SexyApp::PreDisplayHook();
 }
 
 void LawnApp::ButtonPress(int theId)
@@ -1859,7 +1721,7 @@ void LawnApp::ButtonDepress(int theId)
 
 		case Dialogs::DIALOG_QUIT:
 			KillDialog(Dialogs::DIALOG_QUIT);
-			SendMessage(mHWnd, WM_CLOSE, NULL, NULL);
+			CloseRequestAsync();
 			return;
 
 		case Dialogs::DIALOG_NAG:
@@ -2254,35 +2116,9 @@ PottedPlant* LawnApp::GetPottedPlantByIndex(int thePottedPlantIndex)
 	return &mPlayerInfo->mPottedPlant[thePottedPlantIndex];
 }
 
-//0x453A50
-bool LawnApp::UpdateApp()
-{
-	if (mCloseRequest)
-	{
-		Shutdown();
-		return false;
-	}
-
-	//if (mLoadingThreadCompleted)
-	//{
-	//	LoadingThreadCompleted();
-	//}
-
-	bool updated = SexyAppBase::UpdateApp();
-
-	//if (mLoadingThreadCompleted && !mExitToTop)
-	//{
-	//	CheckForUpdates();
-	//}
-
-	return updated;
-}
-
 //0x453A70
 void LawnApp::CloseRequestAsync()
 {
-	mDeferredMessages.clear();
-	mExitToTop = true;
 	mCloseRequest = true;
 }
 
@@ -3068,172 +2904,52 @@ int LawnApp::GetNumPreloadingTasks()
 	return aTaskCount * 68;
 }
 
-//0x455720
-void LawnApp::PreloadForUser()
+// Returns true if there is nothing left to load
+bool LawnApp::PreloadForUserStep(int thePosition)
 {
-	int aNumTasks = mNumLoadingThreadTasks + GetNumPreloadingTasks();
-	if (mTitleScreen && mTitleScreen->mQuickLoadKey != KeyCode::KEYCODE_UNKNOWN)
+	static const ReanimationType ALWAYS_LOADED[] = {
+		ReanimationType::REANIM_PUFF, ReanimationType::REANIM_LAWN_MOWERED_ZOMBIE, ReanimationType::REANIM_READYSETPLANT,
+		ReanimationType::REANIM_FINAL_WAVE, ReanimationType::REANIM_SUN, ReanimationType::REANIM_TEXT_FADE_ON,
+		ReanimationType::REANIM_ZOMBIE, ReanimationType::REANIM_ZOMBIE_NEWSPAPER, ReanimationType::REANIM_SELECTOR_SCREEN, ReanimationType::REANIM_ZOMBIE_HAND
+	};
+
+	if (thePosition < (int)LENGTH(ALWAYS_LOADED))
 	{
-		TodTrace("preload canceled\n");
-		mNumLoadingThreadTasks = aNumTasks;
-		return;
+		ReanimatorEnsureDefinitionLoaded(ALWAYS_LOADED[thePosition], true);
+		mCompletedLoadingTasks += 68;
+		return false;
 	}
+	thePosition -= LENGTH(ALWAYS_LOADED);
 
-	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_PUFF, true);
-	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_LAWN_MOWERED_ZOMBIE, true);
-	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_READYSETPLANT, true);
-	mCompletedLoadingThreadTasks += 68;
-	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_FINAL_WAVE, true);
-	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_SUN, true);
-	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_TEXT_FADE_ON, true);
-	mCompletedLoadingThreadTasks += 68;
-	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_ZOMBIE, true);
-	mCompletedLoadingThreadTasks += 68;
-	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_ZOMBIE_NEWSPAPER, true);
-	mCompletedLoadingThreadTasks += 68;
-	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_SELECTOR_SCREEN, true);
-	mCompletedLoadingThreadTasks += 340;
-	ReanimatorEnsureDefinitionLoaded(ReanimationType::REANIM_ZOMBIE_HAND, true);
-	mCompletedLoadingThreadTasks += 68;
+	if (mPlayerInfo == nullptr || (mTitleScreen && mTitleScreen->mQuickLoadKey != KeyCode::KEYCODE_UNKNOWN))
+		return true;
 
-	if (mPlayerInfo)
+	if (thePosition < (int)SeedType::NUM_SEED_TYPES)
 	{
-		for (SeedType i = SeedType::SEED_PEASHOOTER; i < SeedType::NUM_SEED_TYPES; i = (SeedType)((int)i + 1))
+		SeedType aSeedType = (SeedType)thePosition;
+		if (SeedTypeAvailable(aSeedType) || HasFinishedAdventure())
 		{
-			if (SeedTypeAvailable(i) || HasFinishedAdventure())
-			{
-				Plant::PreloadPlantResources(i);
-				if (mCompletedLoadingThreadTasks < aNumTasks)
-				{
-					mCompletedLoadingThreadTasks += 68;
-				}
-
-				if (mTitleScreen && mTitleScreen->mQuickLoadKey != KeyCode::KEYCODE_UNKNOWN)
-				{
-					TodTrace("preload canceled\n");
-					mNumLoadingThreadTasks = aNumTasks;
-					return;
-				}
-
-				if (mShutdown || mCloseRequest)
-				{
-					return;
-				}
-			}
+			Plant::PreloadPlantResources(aSeedType);
+			mCompletedLoadingTasks += 68;
 		}
+		return false;
+	}
+	thePosition -= (int)SeedType::NUM_SEED_TYPES;
 
-		for (ZombieType i = ZombieType::ZOMBIE_NORMAL; i < ZombieType::NUM_ZOMBIE_TYPES;i = (ZombieType)((int)i + 1))
+	if (thePosition < (int)ZombieType::NUM_ZOMBIE_TYPES)
+	{
+		ZombieType aZombieType = (ZombieType)thePosition;
+		if ((HasFinishedAdventure() || mPlayerInfo->mLevel >= GetZombieDefinition(aZombieType).mStartingLevel) &&
+			aZombieType != ZombieType::ZOMBIE_BOSS && aZombieType != ZombieType::ZOMBIE_CATAPULT && aZombieType != ZombieType::ZOMBIE_GARGANTUAR &&
+			aZombieType != ZombieType::ZOMBIE_DIGGER && aZombieType != ZombieType::ZOMBIE_ZAMBONI)
 		{
-			if (HasFinishedAdventure() || mPlayerInfo->mLevel >= GetZombieDefinition(i).mStartingLevel)
-			{
-				continue;
-			}
-			if (i == ZombieType::ZOMBIE_BOSS || i == ZombieType::ZOMBIE_CATAPULT || i == ZombieType::ZOMBIE_GARGANTUAR ||
-				i == ZombieType::ZOMBIE_DIGGER || i == ZombieType::ZOMBIE_ZAMBONI)
-			{
-				continue;
-			}
-
-			Zombie::PreloadZombieResources(i);
-			if (mCompletedLoadingThreadTasks < aNumTasks)
-			{
-				mCompletedLoadingThreadTasks += 68;
-			}
-
-			if (mTitleScreen && mTitleScreen->mQuickLoadKey != KeyCode::KEYCODE_UNKNOWN)
-			{
-				TodTrace("preload canceled\n");
-				mNumLoadingThreadTasks = aNumTasks;
-				return;
-			}
-
-			if (mShutdown || mCloseRequest)
-			{
-				return;
-			}
+			Zombie::PreloadZombieResources(aZombieType);
+			mCompletedLoadingTasks += 68;
 		}
+		return false;
 	}
 
-	if (mCompletedLoadingThreadTasks != aNumTasks)
-	{
-		TodTrace("num preload tasks wasn't calculated correctly");
-		mCompletedLoadingThreadTasks = aNumTasks;
-	}
-}
-
-//0x455930
-void LawnApp::EnforceCursor()
-{
-	if (mSEHOccured || !mMouseIn)
-	{
-		::SetCursor(LoadCursor(NULL, IDC_ARROW));
-		return;
-	}
-
-	if (mOverrideCursor)
-	{
-		::SetCursor(mOverrideCursor);
-		return;
-	}
-
-	switch (mCursorNum)
-	{
-	case CURSOR_POINTER:
-		::SetCursor(LoadCursor(GetModuleHandle(NULL), MAKEINTRESOURCE(IDC_CURSOR1)));
-		return;
-
-	case CURSOR_HAND:
-		::SetCursor(mHandCursor);
-		return;
-
-	case CURSOR_TEXT:
-		::SetCursor(LoadCursor(NULL, IDC_IBEAM));
-		return;
-
-	case CURSOR_DRAGGING:
-		::SetCursor(mDraggingCursor);
-		return;
-
-	case CURSOR_CIRCLE_SLASH:
-		::SetCursor(LoadCursor(NULL, IDC_NO));
-		return;
-
-	case CURSOR_SIZEALL:
-		::SetCursor(LoadCursor(NULL, IDC_SIZEALL));
-		return;
-
-	case CURSOR_SIZENESW:
-		::SetCursor(LoadCursor(NULL, IDC_SIZENESW));
-		return;
-
-	case CURSOR_SIZENS:
-		::SetCursor(LoadCursor(NULL, IDC_SIZENS));
-		return;
-
-	case CURSOR_SIZENWSE:
-		::SetCursor(LoadCursor(NULL, IDC_SIZENWSE));
-		return;
-
-	case CURSOR_SIZEWE:
-		::SetCursor(LoadCursor(NULL, IDC_SIZEWE));
-		return;
-
-	case CURSOR_WAIT:
-		::SetCursor(LoadCursor(NULL, IDC_WAIT));
-		return;
-
-	case CURSOR_CUSTOM:
-		::SetCursor(NULL);
-		return;
-
-	case CURSOR_NONE:
-		::SetCursor(NULL);
-		return;
-
-	default:
-		::SetCursor(LoadCursor(NULL, IDC_ARROW));
-		return;
-	}
+	return true;
 }
 
 //0x455AA0
@@ -3289,30 +3005,25 @@ bool LawnApp::IsTrialStageLocked()
 	if (mDebugTrialLocked)
 		return true;
 
-	if (mDRM && mDRM->QueryData())
-		return false;
-
 	return mTrialType == TrialType::TRIALTYPE_STAGELOCKED;
 }
 
 //0x455CC0
+Font* LawnApp::GetDefaultFont()
+{
+	return FONT_BRIANNETOD12 ? FONT_BRIANNETOD12->Duplicate() : nullptr;
+}
+
 void LawnApp::InitHook()
 {
-#ifdef _DEBUG
-	mDRM = nullptr;
-#else
-	mDRM = new PopDRMComm();
-	mDRM->DoIPC();
 	if (sexystricmp(GetString("MarketingMode", _S("")).c_str(), _S("StageLocked")) == 0)
 	{
 		mTrialType = TrialType::TRIALTYPE_STAGELOCKED;
-		mDRM->EnableLocking();
 	}
 	else
 	{
 		mTrialType = TrialType::TRIALTYPE_NONE;
 	}
-#endif
 }
 
 //0x455E10
@@ -3371,7 +3082,7 @@ SexyString LawnGetCurrentLevelName()
 	}
 	if (gLawnApp->IsAdventureMode())
 	{
-		return StrFormat(_S("F%d"), gLawnApp->GetStageString(gLawnApp->mBoard->mLevel).c_str());
+		return StrFormat(_S("F%s"), gLawnApp->GetStageString(gLawnApp->mBoard->mLevel).c_str());
 	}
 
 	return gLawnApp->GetCurrentChallengeDef().mChallengeName;
@@ -3414,10 +3125,8 @@ void LawnApp::PlaySample(int theSoundNum)
 }
 
 //0x4560E0
-void LawnApp::SwitchScreenMode(bool wantWindowed, bool is3d, bool force)
+void LawnApp::ScreenModeSwitched()
 {
-	SexyAppBase::SwitchScreenMode(wantWindowed, is3d, force);
-
 	NewOptionsDialog* aNewOptionsDialog = (NewOptionsDialog*)GetDialog(Dialogs::DIALOG_NEWOPTIONS);
 	if (aNewOptionsDialog)
 	{
@@ -3426,26 +3135,6 @@ void LawnApp::SwitchScreenMode(bool wantWindowed, bool is3d, bool force)
 }
 
 /* #################################################################################################### */
-
-void LawnApp::BetaSubmit(bool theAskForComments)
-{
-
-}
-
-void LawnApp::BetaRecordLevelStats()
-{
-
-}
-
-void LawnApp::BetaAddFile(std::list<std::string>& theUploadFileList, std::string theFileName, std::string theShortName)
-{
-
-}
-
-void LawnApp::TraceLoadGroup(const char* theGroupName, int theGroupTime, int theTotalGroupWeigth, int theTaskWeight)
-{
-
-}
 
 /* #################################################################################################### */
 

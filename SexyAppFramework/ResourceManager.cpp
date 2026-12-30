@@ -2,13 +2,11 @@
 #include "ResourceManager.h"
 #include "XMLParser.h"
 #include "SoundManager.h"
-#include "DDImage.h"
-#include "D3DInterface.h"
+#include "GLImage.h"
+#include "GLInterface.h"
 #include "ImageFont.h"
-#include "SysFont.h"
 #include "../ImageLib/ImageLib.h"
 
-//#define SEXY_PERF_ENABLED
 #include "PerfTimer.h"
 
 using namespace Sexy;
@@ -290,14 +288,8 @@ bool ResourceManager::ParseImageResource(XMLElement &theElement)
 		}
 	}
 	
-	aRes->mPalletize = theElement.mAttributes.find(_S("nopal")) == theElement.mAttributes.end();
-	aRes->mA4R4G4B4 = theElement.mAttributes.find(_S("a4r4g4b4")) != theElement.mAttributes.end();
-	aRes->mDDSurface = theElement.mAttributes.find(_S("ddsurface")) != theElement.mAttributes.end();
 	aRes->mPurgeBits = (theElement.mAttributes.find(_S("nobits")) != theElement.mAttributes.end()) ||
-		((mApp->Is3DAccelerated()) && (theElement.mAttributes.find(_S("nobits3d")) != theElement.mAttributes.end())) ||
-		((!mApp->Is3DAccelerated()) && (theElement.mAttributes.find(_S("nobits2d")) != theElement.mAttributes.end()));
-	aRes->mA8R8G8B8 = theElement.mAttributes.find(_S("a8r8g8b8")) != theElement.mAttributes.end();
-	aRes->mMinimizeSubdivisions = theElement.mAttributes.find(_S("minsubdivide")) != theElement.mAttributes.end();
+		(theElement.mAttributes.find(_S("nobits3d")) != theElement.mAttributes.end());
 	aRes->mAutoFindAlpha = theElement.mAttributes.find(_S("noalpha")) == theElement.mAttributes.end();	
 
 	XMLParamMap::iterator anItr;
@@ -415,27 +407,6 @@ bool ResourceManager::ParseFontResource(XMLElement &theElement)
 	anItr = theElement.mAttributes.find(_S("tags"));
 	if (anItr != theElement.mAttributes.end())
 		aRes->mTags = SexyStringToStringFast(anItr->second);
-
-	if (strncmp(aRes->mPath.c_str(),"!sys:",5)==0)
-	{
-		aRes->mSysFont = true;
-		aRes->mPath = aRes->mPath.substr(5);
-
-		anItr = theElement.mAttributes.find(_S("size"));
-		if (anItr==theElement.mAttributes.end())
-			return Fail("SysFont needs point size");
-
-		aRes->mSize = sexyatoi(anItr->second.c_str());
-		if (aRes->mSize<=0)
-			return Fail("SysFont needs point size");
-			
-		aRes->mBold = theElement.mAttributes.find(_S("bold"))!=theElement.mAttributes.end();
-		aRes->mItalic = theElement.mAttributes.find(_S("italic"))!=theElement.mAttributes.end();
-		aRes->mShadow = theElement.mAttributes.find(_S("shadow"))!=theElement.mAttributes.end();
-		aRes->mUnderline = theElement.mAttributes.find(_S("underline"))!=theElement.mAttributes.end();
-	}
-	else
-		aRes->mSysFont = false;
 
 	return true;
 }
@@ -625,13 +596,13 @@ bool ResourceManager::ReparseResourcesFile(const std::string& theFilename)
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
-bool ResourceManager::LoadAlphaGridImage(ImageRes *theRes, DDImage *theImage)
+bool ResourceManager::LoadAlphaGridImage(ImageRes *theRes, GLImage *theImage)
 {	
 	ImageLib::Image* anAlphaImage = ImageLib::GetImage(theRes->mAlphaGridImage,true);	
 	if (anAlphaImage==NULL)
 		return Fail(StrFormat("Failed to load image: %s",theRes->mAlphaGridImage.c_str()));
 
-	std::auto_ptr<ImageLib::Image> aDelAlphaImage(anAlphaImage);
+	std::unique_ptr<ImageLib::Image> aDelAlphaImage(anAlphaImage);
 
 	int aNumRows = theRes->mRows;
 	int aNumCols = theRes->mCols;
@@ -643,17 +614,17 @@ bool ResourceManager::LoadAlphaGridImage(ImageRes *theRes, DDImage *theImage)
 	if (anAlphaImage->mWidth!=aCelWidth || anAlphaImage->mHeight!=aCelHeight)
 		return Fail(StrFormat("GridAlphaImage size mismatch between %s and %s",theRes->mPath.c_str(),theRes->mAlphaGridImage.c_str()));
 
-	unsigned long *aMasterRowPtr = theImage->mBits;
+	uint32_t *aMasterRowPtr = theImage->mBits;
 	for (int i=0; i < aNumRows; i++)
 	{
-		unsigned long *aMasterColPtr = aMasterRowPtr;
+		uint32_t *aMasterColPtr = aMasterRowPtr;
 		for (int j=0; j < aNumCols; j++)
 		{
-			unsigned long* aRowPtr = aMasterColPtr;
-			unsigned long* anAlphaBits = anAlphaImage->mBits;
+			uint32_t* aRowPtr = aMasterColPtr;
+			uint32_t* anAlphaBits = anAlphaImage->mBits;
 			for (int y=0; y<aCelHeight; y++)
 			{
-				unsigned long *aDestPtr = aRowPtr;
+				uint32_t *aDestPtr = aRowPtr;
 				for (int x=0; x<aCelWidth; x++)
 				{
 					*aDestPtr = (*aDestPtr & 0x00FFFFFF) | ((*anAlphaBits & 0xFF) << 24);
@@ -674,22 +645,20 @@ bool ResourceManager::LoadAlphaGridImage(ImageRes *theRes, DDImage *theImage)
 
 ///////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////
-bool ResourceManager::LoadAlphaImage(ImageRes *theRes, DDImage *theImage)
+bool ResourceManager::LoadAlphaImage(ImageRes *theRes, GLImage *theImage)
 {
-	SEXY_PERF_BEGIN("ResourceManager::GetImage");
 	ImageLib::Image* anAlphaImage = ImageLib::GetImage(theRes->mAlphaImage,true);
-	SEXY_PERF_END("ResourceManager::GetImage");
 
 	if (anAlphaImage==NULL)
 		return Fail(StrFormat("Failed to load image: %s",theRes->mAlphaImage.c_str()));
 
-	std::auto_ptr<ImageLib::Image> aDelAlphaImage(anAlphaImage);
+	std::unique_ptr<ImageLib::Image> aDelAlphaImage(anAlphaImage);
 
 	if (anAlphaImage->mWidth!=theImage->mWidth || anAlphaImage->mHeight!=theImage->mHeight)
 		return Fail(StrFormat("AlphaImage size mismatch between %s and %s",theRes->mPath.c_str(),theRes->mAlphaImage.c_str()));
 
-	unsigned long* aBits1 = theImage->mBits;
-	unsigned long* aBits2 = anAlphaImage->mBits;
+	uint32_t* aBits1 = theImage->mBits;
+	uint32_t* aBits2 = anAlphaImage->mBits;
 	int aSize = theImage->mWidth*theImage->mHeight;
 
 	for (int i = 0; i < aSize; i++)
@@ -709,17 +678,14 @@ bool ResourceManager::DoLoadImage(ImageRes *theRes)
 {
 	bool lookForAlpha = theRes->mAlphaImage.empty() && theRes->mAlphaGridImage.empty() && theRes->mAutoFindAlpha;
 	
-	SEXY_PERF_BEGIN("ResourceManager:GetImage");
 
-	//ImageLib::Image *anImage = ImageLib::GetImage(theRes->mPath, lookForAlpha);
-	//SEXY_PERF_END("ResourceManager:GetImage");
 
 	bool isNew;
 	ImageLib::gAlphaComposeColor = theRes->mAlphaColor;
 	SharedImageRef aSharedImageRef = gSexyAppBase->GetSharedImage(theRes->mPath, theRes->mVariant, &isNew);
 	ImageLib::gAlphaComposeColor = 0xFFFFFF;
 
-	DDImage* aDDImage = (DDImage*) aSharedImageRef;
+	GLImage* aDDImage = (GLImage*) aSharedImageRef;
 	
 	if (aDDImage == NULL)
 		return Fail(StrFormat("Failed to load image: %s",theRes->mPath.c_str()));
@@ -742,40 +708,6 @@ bool ResourceManager::DoLoadImage(ImageRes *theRes)
 	aDDImage->CommitBits();
 	theRes->mImage = aSharedImageRef;
 	aDDImage->mPurgeBits = theRes->mPurgeBits;
-
-	if (theRes->mDDSurface)
-	{
-		SEXY_PERF_BEGIN("ResourceManager:DDSurface");
-
-		aDDImage->CommitBits();
-				
-		if (!aDDImage->mHasAlpha)
-		{
-			aDDImage->mWantDDSurface = true;
-			aDDImage->mPurgeBits = true;			
-		}
-
-		SEXY_PERF_END("ResourceManager:DDSurface");
-	}	
-
-	if (theRes->mPalletize)
-	{
-		SEXY_PERF_BEGIN("ResourceManager:Palletize");
-		if (aDDImage->mSurface==NULL)
-			aDDImage->Palletize();
-		else
-			aDDImage->mWantPal = true;
-		SEXY_PERF_END("ResourceManager:Palletize");
-	}
-
-	if (theRes->mA4R4G4B4)
-		aDDImage->mD3DFlags |= D3DImageFlag_UseA4R4G4B4;
-
-	if (theRes->mA8R8G8B8)
-		aDDImage->mD3DFlags |= D3DImageFlag_UseA8R8G8B8;
-
-	if (theRes->mMinimizeSubdivisions)
-		aDDImage->mD3DFlags |= D3DImageFlag_MinimizeNumSubdivisions;
 
 	if (theRes->mAnimInfo.mAnimType != AnimType_None)
 		aDDImage->mAnimInfo = new AnimInfo(theRes->mAnimInfo);
@@ -806,7 +738,7 @@ SharedImageRef ResourceManager::LoadImage(const std::string &theName)
 		return NULL;
 
 	ImageRes *aRes = (ImageRes*)anItr->second;
-	if ((DDImage*) aRes->mImage != NULL)
+	if ((GLImage*) aRes->mImage != NULL)
 		return aRes->mImage;
 
 	if (aRes->mFromProgram)
@@ -824,14 +756,12 @@ bool ResourceManager::DoLoadSound(SoundRes* theRes)
 {
 	SoundRes *aRes = theRes;
 
-	SEXY_PERF_BEGIN("ResourceManager:LoadSound");
 	int aSoundId = mApp->mSoundManager->GetFreeSoundId();
 	if (aSoundId<0)
 		return Fail("Out of free sound ids");
 
 	if(!mApp->mSoundManager->LoadSound(aSoundId, aRes->mPath))
 		return Fail(StrFormat("Failed to load sound: %s",aRes->mPath.c_str()));
-	SEXY_PERF_END("ResourceManager:LoadSound");
 
 	if (aRes->mVolume >= 0)
 		mApp->mSoundManager->SetBaseVolume(aSoundId, aRes->mVolume);
@@ -851,22 +781,8 @@ bool ResourceManager::DoLoadFont(FontRes* theRes)
 {
 	Font *aFont = NULL;
 
-	SEXY_PERF_BEGIN("ResourceManager:DoLoadFont");
 
-	if (theRes->mSysFont)
-	{
-		bool bold = theRes->mBold, simulateBold = false;
-		if (Sexy::CheckFor98Mill())
-		{
-			simulateBold = bold;
-			bold = false;
-		}
-		aFont = new SysFont(theRes->mPath,theRes->mSize,bold,theRes->mItalic,theRes->mUnderline);
-		SysFont* aSysFont = (SysFont*)aFont;
-		aSysFont->mDrawShadow = theRes->mShadow;
-		aSysFont->mSimulateBold = simulateBold;
-	}
-	else if (theRes->mImagePath.empty())	
+	if (theRes->mImagePath.empty())	
 	{
 		if (strncmp(theRes->mPath.c_str(),"!ref:",5)==0)
 		{
@@ -915,7 +831,6 @@ bool ResourceManager::DoLoadFont(FontRes* theRes)
 
 	theRes->mFont = aFont;
 
-	SEXY_PERF_END("ResourceManager:DoLoadFont");
 
 	ResourceLoadedHook(theRes);
 	return true;
@@ -970,7 +885,7 @@ bool ResourceManager::LoadNextResource()
 			case ResType_Image: 
 			{
 				ImageRes *anImageRes = (ImageRes*)aRes;
-				if ((DDImage*)anImageRes->mImage!=NULL)
+				if ((GLImage*)anImageRes->mImage!=NULL)
 					continue;
 
 				return DoLoadImage(anImageRes); 

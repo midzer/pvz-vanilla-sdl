@@ -2,7 +2,7 @@
 #define __LAWNAPP_H__
 
 #include "ConstEnums.h"
-#include "SexyAppFramework/SexyApp.h"
+#include "SexyAppFramework/SexyAppBase.h"
 
 class Board;
 class GameSelector;
@@ -22,7 +22,6 @@ class ProfileMgr;
 class PlayerInfo;
 class Music;
 class TitleScreen;
-class PopDRMComm;
 class ChallengeScreen;
 class StoreScreen;
 class AlmanacDialog;
@@ -35,7 +34,7 @@ namespace Sexy
 	class ButtonWidget;
 };
 
-enum FoleyType;
+enum FoleyType : int;
 
 using namespace Sexy;
 
@@ -52,7 +51,7 @@ public:
 	inline void						Reset() { mUnusedLawnMowers = 0; }
 };
 
-class LawnApp : public SexyApp
+class LawnApp : public SexyAppBase
 {
 public:
 	Board*							mBoard;											//+0x768
@@ -65,9 +64,6 @@ public:
 	TodFoley*						mSoundSystem;									//+0x784
 	ButtonList						mControlButtonList;								//+0x788
 	ImageList						mCreatedImageList;								//+0x794
-	std::string						mReferId;										//+0x7A0
-	std::string						mRegisterLink;									//+0x7BC
-	std::string						mMod;											//+0x7D8
 	bool							mRegisterResourcesLoaded;						//+0x7F4
 	bool							mTodCheatKeys;									//+0x7F5
 	GameMode						mGameMode;										//+0x7F8
@@ -96,8 +92,6 @@ public:
 	int								mCrazyDaveMessageIndex;							//+0x850
 	SexyString						mCrazyDaveMessageText;							//+0x854
 	int								mAppRandSeed;									//+0x870
-	HICON							mBigArrowCursor;								//+0x874
-	PopDRMComm*						mDRM;											//+0x878
 	int								mSessionID;										//+0x87C
 	int								mPlayTimeActiveSession;							//+0x880
 	int								mPlayTimeInactiveSession;						//+0x884
@@ -123,6 +117,8 @@ public:
 	TrialType						mTrialType;										//+0x8C0
 	bool							mDebugTrialLocked;								//+0x8C4
 	bool							mMuteSoundsForCutscene;							//+0x8C5
+	int								mLoadingStage;
+	int								mLoadingPosition;								// within the stage
 
 public:
 	LawnApp();
@@ -132,16 +128,11 @@ public:
 	virtual void					GotFocus();
 	virtual void					LostFocus();
 	virtual void					InitHook();
-	virtual void					WriteToRegistry();
-	virtual void					ReadFromRegistry();
-	virtual void					LoadingThreadProc();
+	virtual void					WriteSettings();
+	bool							LoadGroupStep(const char* theGroupName, int theGroupAveMsToLoad);
+	bool							PreloadForUserStep(int thePosition);
+	virtual bool					LoadingStep();
 	virtual void					LoadingCompleted();
-	virtual void					LoadingThreadCompleted();
-	virtual void					URLOpenFailed(const std::string& theURL);
-	virtual void					URLOpenSucceeded(const std::string& theURL);
-	virtual bool					OpenURL(const std::string& theURL, bool shutdownOnOpen);
-	virtual bool					DebugKeyDown(int theKey);
-	virtual void					HandleCmdLineParam(const std::string& theParamName, const std::string& theParamValue);
 	void							ConfirmQuit();
 	void							ConfirmCheckForUpdates() { ; }
 	void							CheckForUpdates() { ; }
@@ -188,19 +179,15 @@ public:
 	virtual Dialog*					DoDialogDelay(int theDialogId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode);
 	virtual void					Shutdown();
 	virtual void					Init();
-	virtual void					Start();
 	virtual Dialog*					NewDialog(int theDialogId, bool isModal, const SexyString& theDialogHeader, const SexyString& theDialogLines, const SexyString& theDialogFooter, int theButtonMode);
 	virtual bool					KillDialog(int theDialogId);
 	virtual void					ModalOpen();
 	virtual void					ModalClose();
-	virtual void					PreDisplayHook();
-	virtual bool					ChangeDirHook(const char* theIntendedPath);
 	virtual bool					NeedRegister();
 	virtual void					UpdateRegisterInfo();
 	virtual void					ButtonPress(int theId);
 	virtual void					ButtonDepress(int theId);
 	virtual void					UpdateFrames();
-	virtual bool					UpdateApp();
 	/*inline*/ bool					IsAdventureMode();
 	/*inline*/ bool					IsSurvivalMode();
 	bool							IsContinuousChallenge();
@@ -268,10 +255,8 @@ public:
 	void							DrawCrazyDave(Graphics* g);
 	void							CrazyDaveDie();
 	void							CrazyDaveStopTalking();
-	void							PreloadForUser();
 	int								GetNumPreloadingTasks();
-	int								LawnMessageBox(int theDialogId, const SexyChar* theHeaderName, const SexyChar* theLinesName, const SexyChar* theButton1Name, const SexyChar* theButton2Name, int theButtonMode);
-	virtual void					EnforceCursor();
+	void								LawnMessageBox(int theDialogId, const SexyChar* theHeaderName, const SexyChar* theLinesName, const SexyChar* theButton1Name, const SexyChar* theButton2Name, int theButtonMode, std::function<void(int)> theHandler = nullptr);
 	void							ShowCreditScreen();
 	void							KillCreditScreen();
 	static SexyString				Pluralize(int theCount, const SexyChar* theSingular, const SexyChar* thePlural);
@@ -288,10 +273,7 @@ public:
 	static SexyString				GetMoneyString(int theAmount);
 	bool							AdvanceCrazyDaveText();
 	/*inline*/ bool					IsWhackAZombieLevel();
-	void							BetaSubmit(bool theAskForComments);
-	void							BetaRecordLevelStats();
 	void							UpdatePlayTimeStats();
-	void							BetaAddFile(std::list<std::string>& theUploadFileList, std::string theFileName, std::string theShortName);
 	bool							CanPauseNow();
 	/*inline*/ bool					IsPuzzleMode();
 	/*inline*/ bool					IsChallengeMode();
@@ -300,8 +282,6 @@ public:
 	inline SexyString				GetCurrentLevelName() { return _S("Unknown"); }
 	/*inline*/ int					TrophiesNeedForGoldSunflower();
 	/*inline*/ int					GetCurrentChallengeIndex();
-	void							LoadGroup(const char* theGroupName, int theGroupAveMsToLoad);
-	void							TraceLoadGroup(const char* theGroupName, int theGroupTime, int theTotalGroupWeigth, int theTaskWeight);
 	void							CrazyDaveStopSound();
 	/*inline*/ bool					IsTrialStageLocked();
 	/*inline*/ void					FinishZenGardenToturial();
@@ -310,14 +290,14 @@ public:
 	/*inline*/ bool					CanDoPinataMode();
 	/*inline*/ bool					CanDoDanceMode();
 	/*inline*/ bool					CanDoDaisyMode();
-	virtual void					SwitchScreenMode(bool wantWindowed, bool is3d, bool force = false);
+	virtual void					ScreenModeSwitched();
+	virtual Font*					GetDefaultFont();
 	static /*inline*/ void			CenterDialog(Dialog* theDialog, int theWidth, int theHeight);
 };
 
 SexyString							LawnGetCurrentLevelName();
 bool								LawnGetCloseRequest();
 bool								LawnHasUsedCheatKeys();
-void								BetaSubmitFunc();
 
 extern bool (*gAppCloseRequest)();				//[0x69E6A0]
 extern bool (*gAppHasUsedCheatKeys)();			//[0x69E6A4]

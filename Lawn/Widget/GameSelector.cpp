@@ -44,6 +44,8 @@ GameSelector::GameSelector(LawnApp* theApp)
 	mApp = theApp;
 	mLevel = 1;
 	mLoading = false;
+	mLoadingPosition = 0;
+	mHandReanimID = ReanimationID::REANIMATIONID_NULL;
 	mHasTrophy = false;
 	mToolTip = new ToolTipWidget();
 
@@ -416,14 +418,10 @@ void GameSelector::SyncProfile(bool theShowLoading)
 {
 	if (theShowLoading)
 	{
+		// Goes on in Update
 		mLoading = true;
-
+		mLoadingPosition = 0;
 		mApp->DoDialog(Dialogs::DIALOG_MESSAGE, true, _S("Loading..."), _S(""), _S(""), Dialog::BUTTONS_NONE);
-		mApp->DrawDirtyStuff();
-		mApp->PreloadForUser();
-		mApp->KillDialog(Dialogs::DIALOG_MESSAGE);
-
-		mLoading = false;
 	}
 
 	TodParticleSystem* aTrophyParticle = mApp->ParticleTryToGet(mTrophyParticleID);
@@ -632,17 +630,6 @@ void GameSelector::DrawOverlay(Graphics* g)
 	for (int i = 0; i < 3; i++)
 		mApp->ReanimationGet(mFlowerReanimID[i])->Draw(g);
 
-	if (mApp->mBetaValidate)
-	{
-		g->SetFont(Sexy::FONT_BRIANNETOD16);
-		g->SetColor(Color(200, 200, 200));
-
-		if (gIsPartnerBuild)
-			g->DrawString(_S("PRESS/PARTNER PREVIEW BUILD: DO NOT DISTRIBUTE"), 27, 594);
-		else
-			g->DrawString(_S("BETA BUILD: DO NOT DISTRIBUTE"), 27, 594);
-	}
-
 	mToolTip->Draw(g);
 }
 
@@ -681,11 +668,28 @@ void GameSelector::UpdateTooltip()
 	mToolTip->Update();
 }
 
+// Loads what a newly selected player needs, a bit at a time
+void GameSelector::UpdateLoading()
+{
+	uint32_t aStartTime = SDL_GetTicks();
+	while (SDL_GetTicks() - aStartTime < 20)
+	{
+		if (mApp->PreloadForUserStep(mLoadingPosition++))
+		{
+			mLoading = false;
+			mApp->KillDialog(Dialogs::DIALOG_MESSAGE);
+			return;
+		}
+	}
+}
+
 //0x44B2A0
 void GameSelector::Update()
 {
 	Widget::Update();
 	MarkDirty();
+	if (mLoading)
+		UpdateLoading();
 	UpdateTooltip();
 	mApp->mZenGarden->UpdatePlantNeeds();
 
@@ -719,8 +723,7 @@ void GameSelector::Update()
 			{
 				StoreScreen* aStore = mApp->ShowStoreScreen();
 				aStore->SetupForIntro(601);
-				aStore->WaitForResult(true);
-				mApp->PreNewGame(GameMode::GAMEMODE_ADVENTURE, false);
+				aStore->WaitForResult([anApp = mApp](int) { anApp->PreNewGame(GameMode::GAMEMODE_ADVENTURE, false); });
 				return;
 			}
 			if (ShouldDoZenTuturialBeforeAdventure())
@@ -1091,20 +1094,31 @@ void GameSelector::ClickedAdventure()
 {
 	if (mApp->IsTrialStageLocked() && (mLevel >= 25 || mApp->HasFinishedAdventure()))
 	{
-		if (mApp->LawnMessageBox(
+		mApp->LawnMessageBox(
 			Dialogs::DIALOG_MESSAGE,
 			_S("[REPLAY_LEVEL_HEADER]"),
 			_S("[REPLAY_LEVEL_BODY]"),
 			_S("[DIALOG_BUTTON_YES]"),
 			_S("[DIALOG_BUTTON_NO]"),
-			Dialog::BUTTONS_YES_NO) == Dialog::ID_NO)
-			return;
+			Dialog::BUTTONS_YES_NO,
+			[this](int theResult)
+			{
+				if (theResult == Dialog::ID_NO)
+					return;
 
-		mApp->mPlayerInfo->mLevel = 24;
-		mApp->mPlayerInfo->mFinishedAdventure = 0;
-		mApp->EraseFile(GetSavedGameName(GameMode::GAMEMODE_ADVENTURE, mApp->mPlayerInfo->mId));
+				mApp->mPlayerInfo->mLevel = 24;
+				mApp->mPlayerInfo->mFinishedAdventure = 0;
+				mApp->EraseFile(GetSavedGameName(GameMode::GAMEMODE_ADVENTURE, mApp->mPlayerInfo->mId));
+				StartAdventure();
+			});
+		return;
 	}
 
+	StartAdventure();
+}
+
+void GameSelector::StartAdventure()
+{
 	mApp->mMusic->StopAllMusic();
 	mApp->PlaySample(Sexy::SOUND_LOSEMUSIC);
 	mStartingGame = true;
@@ -1125,7 +1139,7 @@ void GameSelector::ClickedAdventure()
 	mHandReanimID = mApp->ReanimationGetID(aHandReanim);
 	mApp->PlayFoley(FoleyType::FOLEY_DIRT_RISE);
 	for (int i = 0; i < aHandReanim->mDefinition->mTrackCount; i++)
-		if (!strnicmp(aHandReanim->mDefinition->mTracks[i].mName, "rock", 4))
+		if (!strncasecmp(aHandReanim->mDefinition->mTracks[i].mName, "rock", 4))
 			aHandReanim->mTrackInstances[i].mIgnoreClipRect = true;
 }
 
@@ -1187,20 +1201,23 @@ void GameSelector::ButtonDepress(int theId)
 	case GameSelector::GameSelector_Store:
 	{
 		StoreScreen* aStore = mApp->ShowStoreScreen();
-		aStore->WaitForResult(true);
-		if (aStore->mGoToTreeNow)
+		aStore->WaitForResult([anApp = mApp, aStore](int)
 		{
-			mApp->KillGameSelector();
-			mApp->PreNewGame(GameMode::GAMEMODE_TREE_OF_WISDOM, false);
-		}
-		else
-			mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
-
+			if (aStore->mGoToTreeNow)
+			{
+				anApp->KillGameSelector();
+				anApp->PreNewGame(GameMode::GAMEMODE_TREE_OF_WISDOM, false);
+			}
+			else
+				anApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
+		});
 		break;
 	}
 	case GameSelector::GameSelector_Almanac:
-		mApp->DoAlmanacDialog()->WaitForResult(true);
-		mApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
+		mApp->DoAlmanacDialog()->WaitForResult([anApp = mApp](int)
+		{
+			anApp->mMusic->MakeSureMusicIsPlaying(MusicTune::MUSIC_TUNE_TITLE_CRAZY_DAVE_MAIN_THEME);
+		});
 		break;
 	case GameSelector::GameSelector_ZenGarden:
 		mApp->KillGameSelector();

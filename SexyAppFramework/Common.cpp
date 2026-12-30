@@ -1,16 +1,12 @@
 #include "Common.h"
-#include "MTRand.h"
 #include "Debug.h"
-#include <direct.h>
-#include <io.h>
-#include <sys/types.h>
+#include "MTRand.h"
+#include "../PakLib/PakInterface.h"
+
+#include <dirent.h>
 #include <sys/stat.h>
-#include <errno.h>
-#include <aclapi.h>
+#include <unistd.h>
 
-#include "PerfTimer.h"
-
-HINSTANCE Sexy::gHInstance;
 bool Sexy::gDebug = false;
 static Sexy::MTRand gMTRand;
 namespace Sexy
@@ -25,7 +21,7 @@ int Sexy::Rand()
 
 int Sexy::Rand(int range)
 {
-	return gMTRand.Next((unsigned long)range);
+	return gMTRand.Next((uint32_t)range);
 }
 
 float Sexy::Rand(float range)
@@ -33,61 +29,9 @@ float Sexy::Rand(float range)
 	return gMTRand.Next(range);
 }
 
-void Sexy::SRand(ulong theSeed)
+void Sexy::SRand(uint32_t theSeed)
 {
 	gMTRand.SRand(theSeed);
-}
-
-bool Sexy::CheckFor98Mill()
-{
-	static bool needOsCheck = true;
-	static bool is98Mill = false;
-
-	if (needOsCheck)
-	{
-		bool invalid = false;
-		OSVERSIONINFOEXA osvi;
-		ZeroMemory(&osvi, sizeof(OSVERSIONINFOEXA));
-
-		osvi.dwOSVersionInfoSize = sizeof(OSVERSIONINFOEXA);
-		if( GetVersionExA((LPOSVERSIONINFOA)&osvi) == 0)
-		{
-			osvi.dwOSVersionInfoSize = sizeof (OSVERSIONINFOA);
-			if ( GetVersionExA((LPOSVERSIONINFOA)&osvi) == 0)
-				return false;
-		}
-
-		needOsCheck = false;
-		is98Mill = osvi.dwPlatformId == VER_PLATFORM_WIN32_WINDOWS; // let's check Win95, 98, *AND* ME.
-	}
-
-	return is98Mill;
-}
-
-bool Sexy::CheckForVista()
-{
-	static bool needOsCheck = true;
-	static bool isVista = false;
-
-	if (needOsCheck)
-	{
-		bool invalid = false;
-		OSVERSIONINFOEXA osvi;
-		ZeroMemory(&osvi, sizeof(OSVERSIONINFOEXA));
-
-		osvi.dwOSVersionInfoSize = sizeof(OSVERSIONINFOEXA);
-		if( GetVersionExA((LPOSVERSIONINFOA)&osvi) == 0)
-		{
-			osvi.dwOSVersionInfoSize = sizeof (OSVERSIONINFOA);
-			if ( GetVersionExA((LPOSVERSIONINFOA)&osvi) == 0)
-				return false;
-		}
-
-		needOsCheck = false;
-		isVista = osvi.dwMajorVersion >= 6;
-	}
-
-	return isVista;
 }
 
 std::string Sexy::GetAppDataFolder()
@@ -97,23 +41,12 @@ std::string Sexy::GetAppDataFolder()
 
 void Sexy::SetAppDataFolder(const std::string& thePath)
 {
-	if (CheckForVista())
-	{
-		std::string aPath = thePath;
-		if (!aPath.empty())
-		{
-			if (aPath[aPath.length()-1] != '\\' && aPath[aPath.length()-1] != '/')
-				aPath += '\\';
-		}
-
-		Sexy::gAppDataFolder = aPath;
-	}
+	Sexy::gAppDataFolder = AddTrailingSlash(thePath);
 }
-
 
 std::string Sexy::URLEncode(const std::string& theString)
 {
-	char* aHexChars = "0123456789ABCDEF";
+	const char* aHexChars = "0123456789ABCDEF";
 
 	std::string aString;
 
@@ -192,62 +125,34 @@ std::wstring Sexy::StringToWString(const std::string &theString)
 	return aString;
 }
 
+// The game uses single byte strings, so this is the exact opposite of StringToWString
 std::string Sexy::WStringToString(const std::wstring &theString)
 {
-	size_t aRequiredLength = wcstombs( NULL, theString.c_str(), 0 );
-	if (aRequiredLength < 16384)
-	{
-		char aBuffer[16384];
-		wcstombs( aBuffer, theString.c_str(), 16384 );
-		return std::string(aBuffer);
-	}
-	else
-	{
-		DBG_ASSERTE(aRequiredLength != (size_t)-1);
-		if (aRequiredLength == (size_t)-1) return "";
-
-		char* aBuffer = new char[aRequiredLength+1];
-		wcstombs( aBuffer, theString.c_str(), aRequiredLength+1 );
-		std::string aStr = aBuffer;
-		delete[] aBuffer;
-		return aStr;
-	}
+	std::string aString;
+	aString.reserve(theString.length());
+	for (wchar_t aChar : theString)
+		aString += (unsigned int)aChar < 256 ? (char)aChar : '?';
+	return aString;
 }
 
 SexyString Sexy::StringToSexyString(const std::string& theString)
 {
-#ifdef _USE_WIDE_STRING
-	return StringToWString(theString);
-#else
-	return SexyString(theString);
-#endif
+	return theString;
 }
 
 SexyString Sexy::WStringToSexyString(const std::wstring &theString)
 {
-#ifdef _USE_WIDE_STRING
-	return SexyString(theString);
-#else
 	return WStringToString(theString);
-#endif
 }
 
 std::string Sexy::SexyStringToString(const SexyString& theString)
 {
-#ifdef _USE_WIDE_STRING
-	return WStringToString(theString);
-#else
-	return std::string(theString);
-#endif
+	return theString;
 }
 
 std::wstring Sexy::SexyStringToWString(const SexyString& theString)
 {
-#ifdef _USE_WIDE_STRING
-	return std::wstring(theString);
-#else
 	return StringToWString(theString);
-#endif
 }
 
 std::string Sexy::Trim(const std::string& theString)
@@ -519,8 +424,8 @@ SexyString Sexy::CommaSeperate(int theValue)
 
 std::string Sexy::GetCurDir()
 {
-	char aDir[256];
-	return _getcwd(aDir, sizeof(aDir));
+	char aDir[4096];
+	return getcwd(aDir, sizeof(aDir)) != NULL ? aDir : "";
 }
 
 std::string Sexy::GetFullPath(const std::string& theRelPath)
@@ -538,7 +443,7 @@ std::string Sexy::GetPathFrom(const std::string& theRelPath, const std::string& 
 
 	char aSlashChar = '/';
 
-	if ((theRelPath.find('\\') != -1) || (theDir.find('\\') != -1))
+	if ((theRelPath.find('\\') != std::string::npos) || (theDir.find('\\') != std::string::npos))
 		aSlashChar = '\\';	
 
 	if ((aNewPath.length() >= 2) && (aNewPath[1] == ':'))
@@ -626,170 +531,44 @@ std::string Sexy::GetPathFrom(const std::string& theRelPath, const std::string& 
 	return aNewPath;
 }
 
-bool Sexy::AllowAllAccess(const std::string& theFileName)
-{
-	HMODULE aLib = LoadLibraryA("advapi32.dll");
-	if (aLib == NULL)
-		return false;
-
-	BOOL (WINAPI *fnSetFileSecurity)(LPCTSTR lpFileName, SECURITY_INFORMATION SecurityInformation, PSECURITY_DESCRIPTOR pSecurityDescriptor);
-	BOOL (WINAPI *fnSetSecurityDescriptorDacl)(PSECURITY_DESCRIPTOR pSecurityDescriptor, BOOL bDaclPresent, PACL pDacl, BOOL bDaclDefaulted);
-	BOOL (WINAPI *fnInitializeSecurityDescriptor)(PSECURITY_DESCRIPTOR pSecurityDescriptor, DWORD dwRevision);
-	BOOL (WINAPI *fnAllocateAndInitializeSid)(
-	  PSID_IDENTIFIER_AUTHORITY pIdentifierAuthority,
-	  BYTE nSubAuthorityCount,
-	  DWORD dwSubAuthority0,
-	  DWORD dwSubAuthority1,
-	  DWORD dwSubAuthority2,
-	  DWORD dwSubAuthority3,
-	  DWORD dwSubAuthority4,
-	  DWORD dwSubAuthority5,
-	  DWORD dwSubAuthority6,
-	  DWORD dwSubAuthority7,
-	  PSID* pSid
-	);
-	DWORD (WINAPI *fnSetEntriesInAcl)(ULONG cCountOfExplicitEntries, PEXPLICIT_ACCESS pListOfExplicitEntries, PACL OldAcl, PACL* NewAcl);
-	PVOID (WINAPI *fnFreeSid)(PSID pSid);
-
-	*(void**)&fnSetFileSecurity = (void*)GetProcAddress(aLib, "SetFileSecurityA");
-	*(void**)&fnSetSecurityDescriptorDacl = (void*)GetProcAddress(aLib, "SetSecurityDescriptorDacl");
-	*(void**)&fnInitializeSecurityDescriptor = (void*)GetProcAddress(aLib, "InitializeSecurityDescriptor");
-	*(void**)&fnAllocateAndInitializeSid = (void*)GetProcAddress(aLib, "AllocateAndInitializeSid");
-	*(void**)&fnSetEntriesInAcl = (void*)GetProcAddress(aLib, "SetEntriesInAclA");
-	*(void**)&fnFreeSid = (void*) GetProcAddress(aLib, "FreeSid");
-
-	if (!(fnSetFileSecurity && fnSetSecurityDescriptorDacl && fnInitializeSecurityDescriptor && fnAllocateAndInitializeSid && fnSetEntriesInAcl && fnFreeSid))
-	{
-		FreeLibrary(aLib);
-		return false;
-	}
-
-
-	PSID pEveryoneSID = NULL;
-	SID_IDENTIFIER_AUTHORITY SIDAuthWorld = SECURITY_WORLD_SID_AUTHORITY;
-	bool result = false;
-
-    // Create a well-known SID for the Everyone group.
-    if (fnAllocateAndInitializeSid(&SIDAuthWorld, 1,
-                     SECURITY_WORLD_RID,
-                     0, 0, 0, 0, 0, 0, 0,
-                     &pEveryoneSID))
-    {
-		EXPLICIT_ACCESS ea;
-
-		// Initialize an EXPLICIT_ACCESS structure for an ACE.
-		// The ACE will allow Everyone read access to the key.
-		ZeroMemory(&ea, sizeof(EXPLICIT_ACCESS));
-		ea.grfAccessPermissions = STANDARD_RIGHTS_ALL | SPECIFIC_RIGHTS_ALL;
-		ea.grfAccessMode = SET_ACCESS;
-		ea.grfInheritance = SUB_CONTAINERS_AND_OBJECTS_INHERIT;
-		ea.Trustee.TrusteeForm = TRUSTEE_IS_SID;
-		ea.Trustee.TrusteeType = TRUSTEE_IS_WELL_KNOWN_GROUP;
-		ea.Trustee.ptstrName = (LPTSTR) pEveryoneSID;
-
-		// Create a new ACL that contains the new ACEs.
-		PACL pACL = NULL; 
-		if (fnSetEntriesInAcl(1, &ea, NULL, &pACL) == ERROR_SUCCESS)
-		{		
-			// Initialize a security descriptor.  
-			PSECURITY_DESCRIPTOR pSD = (PSECURITY_DESCRIPTOR) new char[SECURITY_DESCRIPTOR_MIN_LENGTH]; 
-						 
-			if (fnInitializeSecurityDescriptor(pSD, SECURITY_DESCRIPTOR_REVISION)) 
-			{  							 
-				// Add the ACL to the security descriptor. 
-				if (fnSetSecurityDescriptorDacl(pSD, 
-						TRUE,     // bDaclPresent flag   
-						pACL, 
-						FALSE))   // not a default DACL 
-				{
-					if (fnSetFileSecurity(theFileName.c_str(), DACL_SECURITY_INFORMATION, pSD))
-						result = true;
-				}
-			}
-		}
-	}
-
-	FreeLibrary(aLib);
-	return result;
-}
-
 bool Sexy::Deltree(const std::string& thePath)
 {
+	DIR* aDir = opendir(ResolvePath(thePath).c_str());
+	if (aDir == NULL)
+		return false;
+
 	bool success = true;
+	while (dirent* anEntry = readdir(aDir))
+	{
+		if (strcmp(anEntry->d_name, ".") == 0 || strcmp(anEntry->d_name, "..") == 0)
+			continue;
 
-	std::string aSourceDir = thePath;
-	
-	if (aSourceDir.length() < 2)
-		return false;
-
-	if ((aSourceDir[aSourceDir.length() - 1] != '\\') ||
-		(aSourceDir[aSourceDir.length() - 1] != '/'))
-		aSourceDir += "\\";		
-	
-	WIN32_FIND_DATAA aFindData;
-
-	HANDLE aFindHandle = FindFirstFileA((aSourceDir + "*.*").c_str(), &aFindData); 
-	if (aFindHandle == INVALID_HANDLE_VALUE)
-		return false;
-	
-	do
-	{		
-		if ((aFindData.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
-		{
-			if ((strcmp(aFindData.cFileName, ".") != 0) &&
-				(strcmp(aFindData.cFileName, "..") != 0))
-			{
-				// Follow the directory
-				if (!Deltree(aSourceDir + aFindData.cFileName))
-					success = false;
-			}
-		}
+		std::string aPath = AddTrailingSlash(ResolvePath(thePath)) + anEntry->d_name;
+		struct stat aStat;
+		if (stat(aPath.c_str(), &aStat) == 0 && S_ISDIR(aStat.st_mode))
+			success &= Deltree(aPath);
 		else
-		{	
-			std::string aFullName = aSourceDir + aFindData.cFileName;
-			if (!DeleteFileA(aFullName.c_str()))
-				success = false;
-		}
+			success &= remove(aPath.c_str()) == 0;
 	}
-	while (FindNextFileA(aFindHandle, &aFindData));
-	FindClose(aFindHandle);
+	closedir(aDir);
 
-	if (rmdir(thePath.c_str()) == 0)
-		success = false;
-
-	return success;
+	return rmdir(ResolvePath(thePath).c_str()) == 0 && success;
 }
 
 bool Sexy::FileExists(const std::string& theFileName)
 {
-	WIN32_FIND_DATAA aFindData;
-	
-	HANDLE aFindHandle = FindFirstFileA(theFileName.c_str(), &aFindData); 
-	if (aFindHandle == INVALID_HANDLE_VALUE)
-		return false;
-
-	FindClose(aFindHandle);
-	return true;
+	struct stat aStat;
+	return stat(ResolvePath(theFileName).c_str(), &aStat) == 0;
 }
 
 void Sexy::MkDir(const std::string& theDir)
 {
-	std::string aPath = theDir;
-
-	int aCurPos = 0;
-	for (;;)
+	std::string aPath = ResolvePath(theDir);
+	for (size_t aSlashPos = aPath.find('/', 1); ; aSlashPos = aPath.find('/', aSlashPos + 1))
 	{
-		int aSlashPos = aPath.find_first_of("\\/", aCurPos);
-		if (aSlashPos == -1)
-		{
-			_mkdir(aPath.c_str());
+		mkdir(aPath.substr(0, aSlashPos).c_str(), 0755);
+		if (aSlashPos == std::string::npos)
 			break;
-		}
-
-		aCurPos = aSlashPos+1;
-
-		std::string aCurPath = aPath.substr(0, aSlashPos);
-		_mkdir(aCurPath.c_str());
 	}
 }
 
@@ -852,158 +631,32 @@ std::string	Sexy::AddTrailingSlash(const std::string& theDirectory, bool backSla
 
 time_t Sexy::GetFileDate(const std::string& theFileName)
 {
-	time_t aFileDate = 0;
-
-	WIN32_FIND_DATAA aFindData;
-	HANDLE aFindHandle = ::FindFirstFileA(theFileName.c_str(), &aFindData);
-
-	if (aFindHandle != INVALID_HANDLE_VALUE)
-	{		
-		FILETIME aFileTime = aFindData.ftLastWriteTime;
-						
-		//FileTimeToUnixTime(&aFileTime, &aFileDate, FALSE);
-
-		LONGLONG ll = (__int64) aFileTime.dwHighDateTime << 32;
-		ll = ll + aFileTime.dwLowDateTime - 116444736000000000;
-		aFileDate = (time_t) (ll/10000000);
-
-		FindClose(aFindHandle);
-	}
-
-	return aFileDate;
+	struct stat aStat;
+	return stat(ResolvePath(theFileName).c_str(), &aStat) == 0 ? aStat.st_mtime : 0;
 }
 
-std::string Sexy::vformat(const char* fmt, va_list argPtr) 
+std::string Sexy::vformat(const char* fmt, va_list argPtr)
 {
-    // We draw the line at a 1MB string.
-    const int maxSize = 1000000;
+	va_list aCopy;
+	va_copy(aCopy, argPtr);
+	int aLength = vsnprintf(NULL, 0, fmt, aCopy);
+	va_end(aCopy);
+	if (aLength <= 0)
+		return "";
 
-    // If the string is less than 161 characters,
-    // allocate it on the stack because this saves
-    // the malloc/free time.
-    const int bufSize = 161;
-	char stackBuffer[bufSize];
-
-    int attemptedSize = bufSize - 1;
-
-	int numChars = 0;
-#ifdef _WIN32
-	numChars = _vsnprintf(stackBuffer, attemptedSize, fmt, argPtr);
-#else
-	numChars = vsnprintf(stackBuffer, attemptedSize, fmt, argPtr);
-#endif
-
-	//cout << "NumChars: " << numChars << endl;
-
-    if ((numChars >= 0) && (numChars <= attemptedSize)) 
-	{
-		// Needed for case of 160-character printf thing
-		stackBuffer[numChars] = '\0';
-
-        // Got it on the first try.
-		return std::string(stackBuffer);
-    }
-
-    // Now use the heap.
-    char* heapBuffer = NULL;
-
-    while (((numChars == -1) || (numChars > attemptedSize)) && 
-		(attemptedSize < maxSize)) 
-	{
-        // Try a bigger size
-        attemptedSize *= 2;
-		heapBuffer = (char*)realloc(heapBuffer, (attemptedSize + 1));
-#ifdef _WIN32
-		numChars = _vsnprintf(heapBuffer, attemptedSize, fmt, argPtr);
-#else
-		numChars = vsnprintf(heapBuffer, attemptedSize, fmt, argPtr);
-#endif
-    }
-
-	heapBuffer[numChars] = 0;
-
-	std::string result = std::string(heapBuffer);
-
-    free(heapBuffer);
-    return result;
+	std::string aResult(aLength, 0);
+	vsnprintf(&aResult[0], aLength + 1, fmt, argPtr);
+	return aResult;
 }
 
-//overloaded StrFormat: should only be used by the xml strings
-std::string Sexy::StrFormat(const char* fmt ...) 
+std::string Sexy::StrFormat(const char* fmt ...)
 {
-    va_list argList;
-    va_start(argList, fmt);
-	std::string result = vformat(fmt, argList);
-    va_end(argList);
+	va_list argList;
+	va_start(argList, fmt);
+	std::string aResult = vformat(fmt, argList);
+	va_end(argList);
 
-    return result;
-}
-
-std::wstring Sexy::vformat(const wchar_t* fmt, va_list argPtr) 
-{
-    // We draw the line at a 1MB string.
-    const int maxSize = 1000000;
-
-    // If the string is less than 161 characters,
-    // allocate it on the stack because this saves
-    // the malloc/free time.
-    const int bufSize = 161;
-	wchar_t stackBuffer[bufSize];
-
-    int attemptedSize = bufSize - 1;
-
-	int numChars = 0;
-#ifdef _WIN32
-	numChars = _vsnwprintf(stackBuffer, attemptedSize, fmt, argPtr);
-#else
-	numChars = vsnwprintf(stackBuffer, attemptedSize, fmt, argPtr);
-#endif
-
-	//cout << "NumChars: " << numChars << endl;
-
-    if ((numChars >= 0) && (numChars <= attemptedSize)) 
-	{
-		// Needed for case of 160-character printf thing
-		stackBuffer[numChars] = '\0';
-
-        // Got it on the first try.
-		return std::wstring(stackBuffer);
-    }
-
-    // Now use the heap.
-	wchar_t* heapBuffer = NULL;
-
-    while (((numChars == -1) || (numChars > attemptedSize)) && 
-		(attemptedSize < maxSize)) 
-	{
-        // Try a bigger size
-        attemptedSize *= 2;
-		heapBuffer = (wchar_t*)realloc(heapBuffer, (attemptedSize + 1));
-#ifdef _WIN32
-		numChars = _vsnwprintf(heapBuffer, attemptedSize, fmt, argPtr);
-#else
-		numChars = vsnwprintf(heapBuffer, attemptedSize, fmt, argPtr);
-#endif
-    }
-
-	heapBuffer[numChars] = 0;
-
-	std::wstring result = std::wstring(heapBuffer);
-
-    free(heapBuffer);
-
-    return result;
-}
-
-//overloaded StrFormat: should only be used by the xml strings
-std::wstring Sexy::StrFormat(const wchar_t* fmt ...)
-{
-    va_list argList;
-    va_start(argList, fmt);
-	std::wstring result = vformat(fmt, argList);
-    va_end(argList);
-
-    return result;
+	return aResult;
 }
 
 std::string Sexy::Evaluate(const std::string& theString, const DefinesMap& theDefinesMap)
@@ -1044,7 +697,7 @@ std::string Sexy::XMLDecodeString(const std::string& theString)
 	int aUTF8Len = 0;
 	int aUTF8CurVal = 0;
 
-	for (ulong i = 0; i < theString.length(); i++)
+	for (uint32_t i = 0; i < theString.length(); i++)
 	{
 		char c = theString[i];
 
@@ -1087,7 +740,7 @@ std::wstring Sexy::XMLDecodeString(const std::wstring& theString)
 	int aUTF8Len = 0;
 	int aUTF8CurVal = 0;
 
-	for (ulong i = 0; i < theString.length(); i++)
+	for (uint32_t i = 0; i < theString.length(); i++)
 	{
 		wchar_t c = theString[i];
 
@@ -1130,7 +783,7 @@ std::string Sexy::XMLEncodeString(const std::string& theString)
 
 	bool hasSpace = false;
 
-	for (ulong i = 0; i < theString.length(); i++)
+	for (uint32_t i = 0; i < theString.length(); i++)
 	{
 		char c = theString[i];
 
@@ -1191,7 +844,7 @@ std::wstring Sexy::XMLEncodeString(const std::wstring& theString)
 
 	bool hasSpace = false;
 
-	for (ulong i = 0; i < theString.length(); i++)
+	for (uint32_t i = 0; i < theString.length(); i++)
 	{
 		wchar_t c = theString[i];
 
