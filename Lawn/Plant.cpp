@@ -2012,6 +2012,8 @@ bool Plant::DrawMagnetItemsOnTop()
 
         return false;
     }
+
+    return false;
 }
 
 //0x461D90

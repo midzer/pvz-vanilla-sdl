@@ -9357,6 +9357,7 @@ int Zombie::GetBobsledPosition()
     }
 
     TOD_ASSERT();
+    return -1;
 }
 
 bool Zombie::IsBobsledTeamWithSled()

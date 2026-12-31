@@ -8889,6 +8889,7 @@ int Board::LeftFogColumn()
 	if (mLevel >= 32 && mLevel <= 36)									return 5;
 	if (mLevel >= 37 && mLevel <= 40)									return 4;
 	TOD_ASSERT();
+	return 5;
 }
 
 //0x41C210
@@ -9729,6 +9730,7 @@ int Board::GetNumWavesPerSurvivalStage()
 	}
 
 	TOD_ASSERT();
+	return 10;
 }
 
 //0x41DA50
@@ -9818,6 +9820,7 @@ bool Board::CanUseGameObject(GameObjectType theGameObject)
 	}
 	
 	TOD_ASSERT();
+	return false;
 }
 
 void Board::ShakeBoard(int theShakeAmountX, int theShakeAmountY)

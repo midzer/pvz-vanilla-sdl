@@ -330,6 +330,8 @@ int ChallengeScreen::MoreTrophiesNeeded(int theChallengeIndex)
 			return aIdxInPage >= aNumTrophies ? aIdxInPage - aNumTrophies + 1 : 0;
 		}
 	}
+
+	return 0;
 }
 
 //0x42E6E0

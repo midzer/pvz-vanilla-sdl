@@ -423,6 +423,7 @@ int ZenGarden::GetPlantSellPrice(Plant* thePlant)
         return 800;
     }
     TOD_ASSERT();
+    return 0;
 }
 
 //0x51DA00

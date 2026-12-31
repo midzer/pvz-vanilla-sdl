@@ -91,7 +91,7 @@ bool MusicInfo::Load(const std::string& theFileName)
 		}
 
 		vorbis_info* anInfo = ov_info(mVorbisFile, -1);
-		return anInfo->rate == AudioDevice::SAMPLE_RATE && anInfo->channels == 2;
+		return anInfo->rate == AudioDevice::SAMPLE_RATE && anInfo->channels <= 2;
 	}
 
 	// Looking for an audible difference after a seek is slow, and the songs start at an order anyway
@@ -124,6 +124,7 @@ int MusicInfo::Decode(float* theBuffer, int theNumFrames)
 	}
 
 	int aPosition = 0;
+	int aLastChannel = ov_info(mVorbisFile, -1)->channels - 1;
 	bool hasRestarted = false;
 	while (aPosition < theNumFrames)
 	{
@@ -142,7 +143,7 @@ int MusicInfo::Decode(float* theBuffer, int theNumFrames)
 		for (int i = 0; i < aCount; i++)
 		{
 			theBuffer[(aPosition + i) * 2] = aSamples[0][i];
-			theBuffer[(aPosition + i) * 2 + 1] = aSamples[1][i];
+			theBuffer[(aPosition + i) * 2 + 1] = aSamples[aLastChannel][i];
 		}
 		aPosition += aCount;
 	}

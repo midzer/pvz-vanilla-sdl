@@ -295,6 +295,7 @@ Font* MessageWidget::GetFont()
 	}
 
 	TOD_ASSERT();
+	return Sexy::FONT_HOUSEOFTERROR28;
 }
 
 //0x4599E0

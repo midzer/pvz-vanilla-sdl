@@ -1364,8 +1364,7 @@ namespace Sexy
 	int& GetSoundRefById(int theId);
 
 	ResourceId GetIdByImage(Image *theImage);
-	ResourceId GetIdByFont(Font *theFont);
-	ResourceId GetIdBySound(int theSound);
+	Image* GetImageByIdChecked(int theId);	// nullptr if it is no image
 	const char* GetStringIdById(int theId);
 	ResourceId GetIdByStringId(const char *theStringId);
 

@@ -75,6 +75,7 @@ public:
 	void					Draw(Graphics* g);
 	/*inline*/ void			SetDisabled(bool theDisabled);
 	/*inline*/ bool			IsMouseOver();
+	void					UpdateMouseState();
 	void					Update();
 	/*inline*/ void			Resize(int theX, int theY, int theWidth, int theHeight);
 	/*inline*/ void			SetLabel(const SexyString& theLabel);

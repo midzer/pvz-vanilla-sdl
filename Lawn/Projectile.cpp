@@ -956,7 +956,7 @@ void Projectile::Draw(Graphics* g)
 {
 	const ProjectileDefinition& aProjectileDef = GetProjectileDef();
 
-	Image* aImage;
+	Image* aImage = nullptr;
 	float aScale = 1.0f;
 	if (mProjectileType == ProjectileType::PROJECTILE_COBBIG)
 	{

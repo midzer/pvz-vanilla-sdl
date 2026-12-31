@@ -2435,11 +2435,13 @@ static void* gResources[] =
 
 Image* Sexy::LoadImageById(ResourceManager *theManager, int theId)
 {
+	gNeedRecalcVariableToIdMap = true;
 	return (*((Image**)gResources[theId]) = theManager->LoadImage(GetStringIdById(theId)));
 }
 
 void Sexy::ReplaceImageById(ResourceManager *theManager, int theId, Image *theImage)
 {
+	gNeedRecalcVariableToIdMap = true;
 	theManager->ReplaceImage(GetStringIdById(theId),theImage);
 	*(Image**)gResources[theId] = theImage;
 }
@@ -2474,38 +2476,30 @@ int& Sexy::GetSoundRefById(int theId)
 	return *(int*)gResources[theId];
 }
 
-static Sexy::ResourceId GetIdByVariable(const void *theVariable)
+static bool IsImageId(int theId)
 {
-	typedef std::map<const void*,int> MyMap;
-	static MyMap aMap;
-	if(gNeedRecalcVariableToIdMap)
-	{
-		gNeedRecalcVariableToIdMap = false;
-		aMap.clear();
-		for(int i=0; i<RESOURCE_ID_MAX; i++)
-			aMap[*(const void**)gResources[i]] = i;
-	}
+	return theId >= 0 && theId < RESOURCE_ID_MAX && strncmp(GetStringIdById(theId), "IMAGE_", 6) == 0;
+}
 
-	MyMap::iterator anItr = aMap.find(theVariable);
-	if (anItr == aMap.end())
-		return RESOURCE_ID_MAX;
-	else
-		return (ResourceId) anItr->second;
+Image* Sexy::GetImageByIdChecked(int theId)
+{
+	return IsImageId(theId) ? *(Image**)gResources[theId] : nullptr;
 }
 
 Sexy::ResourceId Sexy::GetIdByImage(Image *theImage)
 {
-	return GetIdByVariable(theImage);
-}
+	static std::map<Image*, int> aMap;
+	if (gNeedRecalcVariableToIdMap)
+	{
+		gNeedRecalcVariableToIdMap = false;
+		aMap.clear();
+		for (int i = 0; i < RESOURCE_ID_MAX; i++)
+			if (IsImageId(i))
+				aMap[*(Image**)gResources[i]] = i;
+	}
 
-Sexy::ResourceId Sexy::GetIdByFont(Font *theFont)
-{
-	return GetIdByVariable(theFont);
-}
-
-Sexy::ResourceId Sexy::GetIdBySound(int theSound)
-{
-	return GetIdByVariable((void*)theSound);
+	auto anItr = aMap.find(theImage);
+	return theImage == nullptr || anItr == aMap.end() ? RESOURCE_ID_MAX : (ResourceId)anItr->second;
 }
 
 const char* Sexy::GetStringIdById(int theId)

@@ -202,11 +202,12 @@ void GameButton::Resize(int theX, int theY, int theWidth, int theHeight)
 //0x448130
 bool GameButton::IsMouseOver()
 {
+	// A touch moves the pointer and presses the button before the next update
+	UpdateMouseState();
 	return mIsOver && !mDisabled && !mBtnNoDraw;
 }
 
-//0x448330
-void GameButton::Update()
+void GameButton::UpdateMouseState()
 {
 	WidgetManager* aManager = mApp->mWidgetManager;
 	int aMouseX = aManager->mLastMouseX, aMouseY = aManager->mLastMouseY;
@@ -227,6 +228,12 @@ void GameButton::Update()
 		mIsOver = false;
 		mIsDown = false;
 	}
+}
+
+//0x448330
+void GameButton::Update()
+{
+	UpdateMouseState();
 
 	if (!mIsDown && !mIsOver && mOverAlpha > 0)
 	{

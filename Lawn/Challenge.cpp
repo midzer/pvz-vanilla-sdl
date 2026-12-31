@@ -2931,6 +2931,7 @@ bool Challenge::UpdateZombieSpawning()
 		mApp->IsSquirrelLevel() ||
 		mApp->IsScaryPotterLevel() ||
 		(mApp->mGameMode == GAMEMODE_CHALLENGE_LAST_STAND && mChallengeState != STATECHALLENGE_LAST_STAND_ONSLAUGHT);
+	return true;
 }
 
 //0x426620
@@ -4369,6 +4370,7 @@ ZombieType Challenge::IZombieSeedTypeToZombieType(SeedType theSeedType)
 	case SEED_ZOMBIE_IMP:			return ZOMBIE_IMP;
 	default:						TOD_ASSERT();
 	}
+	return ZOMBIE_NORMAL;
 }
 
 //0x42A0F0

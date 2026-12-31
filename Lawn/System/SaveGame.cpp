@@ -201,16 +201,9 @@ void SaveGameContext::SyncImage(Image*& theImage)
 {
 	if (mReading)
 	{
-		ResourceId aResID;
-		SyncInt((int&)aResID);
-		if (aResID == Sexy::ResourceId::RESOURCE_ID_MAX)
-		{
-			theImage = nullptr;
-		}
-		else
-		{
-			theImage = GetImageById(aResID);
-		}
+		int aResID = Sexy::ResourceId::RESOURCE_ID_MAX;
+		SyncInt(aResID);
+		theImage = GetImageByIdChecked(aResID);
 	}
 	else
 	{
@@ -520,6 +513,19 @@ bool LawnLoadGame(Board* theBoard, const std::string& theFilePath)
 		return false;
 	}
 
+	// The last four bytes are a checksum: a damaged file would put anything into the game's memory
+	int aDataSize = aContext.mBuffer.GetDataLen() - (int)sizeof(uint32_t);
+	uint32_t aChecksum;
+	if (aDataSize < 0)
+	{
+		return false;
+	}
+	memcpy(&aChecksum, aContext.mBuffer.GetDataPtr() + aDataSize, sizeof(aChecksum));
+	if (aChecksum != crc32(0, aContext.mBuffer.GetDataPtr(), aDataSize))
+	{
+		return false;
+	}
+
 	SaveFileHeader aHeader;
 	aContext.SyncBytes(&aHeader, sizeof(aHeader));
 	if (aHeader.mMagicNumber != SAVE_FILE_MAGIC_NUMBER || aHeader.mBuildVersion != SAVE_FILE_VERSION || aHeader.mBuildDate != GetSaveLayout())
@@ -553,5 +559,7 @@ bool LawnSaveGame(Board* theBoard, const std::string& theFilePath)
 
 	aContext.SyncBytes(&aHeader, sizeof(aHeader));
 	SyncBoard(aContext, theBoard);
+	uint32_t aChecksum = crc32(0, aContext.mBuffer.GetDataPtr(), aContext.mBuffer.GetDataLen());
+	aContext.mBuffer.WriteBytes((const uchar*)&aChecksum, sizeof(aChecksum));
 	return gSexyAppBase->WriteBufferToFile(theFilePath, &aContext.mBuffer);
 }
