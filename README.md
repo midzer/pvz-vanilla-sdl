@@ -35,10 +35,10 @@ On a laptop from 2010 (Core i5 M520 with Intel Ironlake graphics):
 
 | | Linux | Web (Chromium) |
 |---|---|---|
-| Main menu | 60 fps | about 44 fps |
+| Main menu | 60 fps | 44 to 50 fps |
 | Pool level with 65 plants and 30 zombies | 60 fps | about 40 fps |
-| Our work per frame in that level | 7 ms | 8.5 ms |
-| Draw calls in that level | 33 (before batching across images: 544) | same |
+| CPU work per frame in that level | 7 ms | 8.5 ms |
+| Draw calls in that level | 33 (518 before images shared textures) | same |
 
 The graphics chip is the limit in the browser there: it needs about 17 ms just to show an empty canvas of that size. The game speed doesn't depend on the frame rate.
 
