@@ -1,6 +1,7 @@
 #include "WebPage.h"
 #include "../LawnApp.h"
 #include "WidgetManager.h"
+#include "../PakLib/PakInterface.h"
 #include "../Lawn/Board.h"
 #include "../Lawn/LawnCommon.h"
 #include "../Lawn/System/Music.h"
@@ -157,12 +158,13 @@ void Sexy::WebRestoreFiles()
 
 void Sexy::WebFileChanged(const std::string& theFileName)
 {
-	std::string aName = GetKeptName(theFileName);
+	std::string aPath = ResolvePath(theFileName);
+	std::string aName = GetKeptName(aPath);
 	if (aName.empty())
 		return;
 
 	std::string aData;
-	if (!ReadWholeFile(theFileName, aData))
+	if (!ReadWholeFile(aPath, aData))
 	{
 		WebDeleteFile(aName.c_str());
 		return;

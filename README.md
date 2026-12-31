@@ -1,3 +1,50 @@
+# pvz-vanilla-sdl
+[vanilla-recon](#pvz-vanilla-recon) for Linux and the browser. It uses SDL2 and OpenGL ES 2.0 instead of Windows, DirectX and BASS, and runs in a single thread. The gameplay is unchanged.
+
+The game files are not included. Put them into a folder named `res`, so that `res/properties/resources.xml` exists.
+
+## Linux
+Needs CMake, Ninja, a C++20 compiler and the development files of SDL2, GLES 2.0, libpng, libjpeg, zlib, vorbisfile and libopenmpt.
+
+```sh
+cmake -B build -G Ninja && ninja -C build
+build/pvz
+```
+Settings and saves end up in `userdata`, next to `res`. Alt+Enter switches to full screen.
+
+## Web
+Needs [Emscripten](https://emscripten.org) (made with 6.0.12) and the source of [libopenmpt](https://lib.openmpt.org) 0.8 or later, which is built once.
+
+```sh
+EMSDK=/path/to/emsdk OPENMPT_SRC=/path/to/openmpt web/build.sh
+python3 -m http.server -d dist
+```
+- The page is `web/index.html`, the result is in `dist`. It needs no special server headers.
+- Settings and saves are kept in localStorage. The current level is saved whenever the page is hidden or closed.
+- A profile named "Player" exists from the start.
+- It uses neither threads nor Asyncify. Each frame of the browser runs `SexyAppBase::RunFrame` once.
+
+## How it works
+- **Main loop:** `SexyAppBase::RunFrame` handles the events, runs the updates that are due (100 per second), loads for a while if something is left to load, and draws.
+- **Dialogs** don't block. `Dialog::WaitForResult` and `LawnMessageBox` take a function that gets the result.
+- **Drawing:** `GLInterface` collects triangles and draws them in batches. Small images share textures, large ones are drawn without their transparent parts.
+- **Sound:** `AudioDevice` mixes in the main loop. `MusicInterface` plays the modules with libopenmpt.
+
+## Performance
+On a laptop from 2010 (Core i5 M520 with Intel Ironlake graphics):
+
+| | Linux | Web (Chromium) |
+|---|---|---|
+| Main menu | 60 fps | about 44 fps |
+| Pool level with 65 plants and 30 zombies | 60 fps | about 40 fps |
+| Our work per frame in that level | 7 ms | 8.5 ms |
+| Draw calls in that level | 33 (before batching across images: 544) | same |
+
+The graphics chip is the limit in the browser there: it needs about 17 ms just to show an empty canvas of that size. The game speed doesn't depend on the frame rate.
+
+## Tests
+`-DPVZ_TEST_HELPER=ON` lets the game take commands, see `TestHelper.cpp`: on Linux from the pipe named in `PVZ_TEST_PIPE`, on the web with `Module._TestHelperInput`. `-DPVZ_SANITIZE=ON` adds the address and undefined behaviour sanitizers.
+
 # pvz-vanilla-recon
 Based on PvZ Updated Base, vanilla-recon aims to negate every visual and functional inconsistency and bug that Updated Base features, without adding anything new to the original PvZ.
 
