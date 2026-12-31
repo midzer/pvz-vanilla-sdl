@@ -33,7 +33,8 @@ fi
 
 # Only the files that the game reads
 mkdir -p "$BUILD"
-rsync -a --delete --exclude='*.js' --exclude='*.swf' --exclude='*.sig' --exclude=PATCH "${ASSETS:-res}/" "$BUILD/res/"
+CHANGES=$(rsync -ai --delete --exclude='*.js' --exclude='*.swf' --exclude='*.sig' --exclude=PATCH "${ASSETS:-res}/" "$BUILD/res/")
+[ -z "$CHANGES" ] || rm -f "$BUILD/index.js"
 
 emcmake cmake -S . -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DWEB_ASSETS="$PWD/$BUILD/res" -DOPENMPT_DIR="$OPENMPT" "$@"
 ninja -C "$BUILD"

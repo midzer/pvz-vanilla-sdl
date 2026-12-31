@@ -149,7 +149,6 @@ public:
 	void							FinishNameError(int theId);
 	void							FinishRestartConfirmDialog();
 	void							DoConfirmSellDialog(const SexyString& theMessage);
-	void							DoConfirmPurchaseDialog(const SexyString& theMessage);
 	void							FinishTimesUpDialog();
 	void							KillBoard();
 	void							MakeNewBoard();

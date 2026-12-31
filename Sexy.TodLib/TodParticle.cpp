@@ -198,7 +198,7 @@ void TodParticleLoadDefinitions(ParticleParams* theParticleParamArray, int thePa
 			sprintf(aBuf, "Failed to load particle '%s'", aParticleParams.mParticleFileName);
 			TodErrorMessageBox(aBuf, "Error");
 		}
-		gSexyAppBase->mNumLoadingTasks += 6;
+		gSexyAppBase->mCompletedLoadingTasks += 6;
 	}
 }
 
