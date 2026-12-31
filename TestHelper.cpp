@@ -27,6 +27,7 @@ static std::string gInput;
 static uint32_t gWaitUntil = 0;
 static std::string gShotName;
 static int gWaitForScene = -1;
+static bool gDrawAlways = false;
 
 struct FrameTimes
 {
@@ -101,6 +102,7 @@ static void PrintStats(const std::string& theLabel)
 // scene N               waits for this scene (see GameScenes), 0 = the title screen is ready
 // shot FILE             writes the next frame as PNG
 // stats LABEL           prints the frame times since the last call
+// vsync N               0 doesn't wait for the screen, to measure the graphics card
 // speed FACTOR          of the game
 // level N               starts an adventure level
 // mode N                starts a mini-game, puzzle or survival level (see GameMode)
@@ -163,6 +165,11 @@ static void RunCommand(const std::string& theLine)
 	}
 	else if (aCommand == "stats")
 		PrintStats(aRest);
+	else if (aCommand == "vsync")
+	{
+		SDL_GL_SetSwapInterval(a);
+		gDrawAlways = a == 0;
+	}
 	else if (aCommand == "speed")
 		gTestHelperSpeed = atof(aRest.c_str());
 	else if (aCommand == "level" || aCommand == "mode")
@@ -240,6 +247,8 @@ void TestHelperRun()
 	// Don't pause if the user works in another window meanwhile
 	gLawnApp->mActive = true;
 	gLawnApp->RehupFocus();
+	if (gDrawAlways)
+		gLawnApp->mWidgetManager->MarkAllDirty();
 
 #ifndef __EMSCRIPTEN__
 	static int aPipe = -2;

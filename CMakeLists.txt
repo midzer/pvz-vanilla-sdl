@@ -36,6 +36,29 @@ if(PVZ_SANITIZE)
 	target_link_options(pvz PRIVATE -fsanitize=address,undefined)
 endif()
 
-find_package(PkgConfig REQUIRED)
-pkg_check_modules(DEPS REQUIRED IMPORTED_TARGET sdl2 glesv2 libpng libjpeg zlib vorbisfile libopenmpt)
-target_link_libraries(pvz PRIVATE PkgConfig::DEPS)
+if(NOT EMSCRIPTEN)
+	find_package(PkgConfig REQUIRED)
+	pkg_check_modules(DEPS REQUIRED IMPORTED_TARGET sdl2 glesv2 libpng libjpeg zlib vorbisfile libopenmpt)
+	target_link_libraries(pvz PRIVATE PkgConfig::DEPS)
+	return()
+endif()
+
+# The web version, see web/build.sh
+set(OPENMPT_DIR "${CMAKE_BINARY_DIR}/openmpt" CACHE PATH "libopenmpt with bin/libopenmpt.a, built with the same Emscripten")
+set(WEB_ASSETS "${CMAKE_SOURCE_DIR}/res" CACHE PATH "The folder that is packed into index.data")
+set(WEB_FLAGS -fwasm-exceptions -msimd128 --use-port=sdl2 --use-port=libpng --use-port=libjpeg --use-port=zlib --use-port=ogg --use-port=vorbis)
+target_compile_options(pvz PRIVATE ${WEB_FLAGS} $<$<CONFIG:Release>:-O3 -flto>)
+target_include_directories(pvz PRIVATE ${OPENMPT_DIR})
+target_link_libraries(pvz PRIVATE ${OPENMPT_DIR}/bin/libopenmpt.a)
+target_link_options(pvz PRIVATE ${WEB_FLAGS}
+	$<$<CONFIG:Release>:-O3 -flto --closure=1 --closure-args=--externs=${CMAKE_SOURCE_DIR}/web/externs.js>
+	-sSUPPORT_LONGJMP=wasm
+	-sENVIRONMENT=web
+	-sALLOW_MEMORY_GROWTH=1 -sINITIAL_MEMORY=128MB
+	-sSTACK_SIZE=1MB
+	-sEXPORTED_RUNTIME_METHODS=stringToNewUTF8
+	--preload-file ${WEB_ASSETS}@/res)
+if(PVZ_TEST_HELPER)
+	target_link_options(pvz PRIVATE --profiling-funcs)	# readable names in the browser's profiler
+endif()
+set_target_properties(pvz PROPERTIES OUTPUT_NAME index SUFFIX .js LINK_DEPENDS ${OPENMPT_DIR}/bin/libopenmpt.a)

@@ -4,6 +4,7 @@
 #include "Sexy.TodLib/TodStringFile.h"
 #ifdef __EMSCRIPTEN__
 #include <emscripten.h>
+#include "SexyAppFramework/WebPage.h"
 #endif
 
 using namespace Sexy;
@@ -25,7 +26,7 @@ static bool FindAssets()
 
 	for (const std::string& aFolder : aFolders)
 	{
-		if (!FileExists(aFolder + "res/properties/resources.xml"))
+		if (access((aFolder + "res/properties/resources.xml").c_str(), F_OK) != 0)
 			continue;
 
 		char* aPath = realpath(aFolder.empty() ? "." : aFolder.c_str(), nullptr);
@@ -59,6 +60,10 @@ int main(int, char**)
 		SDL_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, "Plants vs. Zombies", "The game files were not found. They belong into a folder named \"res\".", nullptr);
 		return 1;
 	}
+
+#ifdef __EMSCRIPTEN__
+	WebRestoreFiles();
+#endif
 
 	TodStringListSetColors(gLawnStringFormats, gLawnStringFormatCount);
 	gGetCurrentLevelName = LawnGetCurrentLevelName;

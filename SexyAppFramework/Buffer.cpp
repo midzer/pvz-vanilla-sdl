@@ -33,8 +33,8 @@ static void GenerateCRCTable(void)
 {
 	bCrcTableGenerated = true;
 
-	register int i, j;
-	register uint32_t crc_accum;
+	int i, j;
+	uint32_t crc_accum;
 	for (i = 0;  i < 256;  i++)
 	{
 		crc_accum = ((uint32_t) i << 24);
@@ -59,7 +59,7 @@ static uint32_t UpdateCRC(uint32_t crc_accum,
 	if (!bCrcTableGenerated)
 		GenerateCRCTable();
 	
-	register int i, j;
+	int i, j;
 	for (j = 0; j < data_blk_size; j++)
 	{
 		i = ((int) (crc_accum >> 24) ^ *data_blk_ptr++) & 0xff;
