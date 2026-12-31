@@ -1,15 +1,15 @@
 <!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
-	<title>Plants vs. Zombies</title>
-	<meta charset="utf-8">
-	<meta name="description" content="Plants vs. Zombies for the web">
-	<meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
-	<meta name="theme-color" content="#000000">
-	<meta name="mobile-web-app-capable" content="yes">
-	<meta name="apple-mobile-web-app-capable" content="yes">
-	<link rel="icon" href="data:,">
+    <title>Plants vs. Zombies</title>
+    <meta charset="utf-8">
+    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
+    <meta name="description" content="Plants vs. Zombies ported for the web">
+    <meta name="viewport" content="width=device-width, height=device-height, initial-scale=1.0, maximum-scale=1.0, user-scalable=0.0, viewport-fit=cover">
 	<style>
+	html {
+	    height: 100vh;
+	}
 	a {
 		color: #867ae0;
 		text-decoration: none;
@@ -23,107 +23,148 @@
 		font-size: 16px;
 		background-color: black;
 		margin: 0;
-		overflow: hidden;
-		position: fixed;
-		inset: 0;
 		display: flex;
-		align-items: center;
 		justify-content: center;
 	}
-	/* The game always draws 800 x 600 pixels, the browser scales them. */
 	canvas {
-		display: block;
-		width: min(100vw, 133.3333vh);
-		width: min(100dvw, 133.3333dvh);
-		aspect-ratio: 4 / 3;
-		outline: none;
-		touch-action: none;
-		user-select: none;
-		-webkit-user-select: none;
-		-webkit-touch-callout: none;
+		overflow: auto;
+		width: 100vw;
 	}
-	@keyframes page-loader {
-		0% { transform: rotate(0deg); }
-		100% { transform: rotate(360deg); }
+	@media screen and (min-width: 576px) {
+		canvas {
+			height: 100vh;
+			height: 100dvh;
+			width: auto;
+		}
+	}
+	@keyframes page-loader { 
+		0% {transform: rotate(0deg); } 
+		100% { transform: rotate(360deg);}
 	}
 	.info-overlay {
 		text-align: center;
 		position: absolute;
-		inset: 0;
+		top: 0;
+		bottom: 0;
+		left: 0;
+		right: 0;
 		margin: auto;
 		width: 200px;
 		height: 200px;
 		display: none;
 	}
 	#spinner {
+		content: "";
 		border-radius: 50%;
 		width: 48px;
 		height: 48px;
 		position: absolute;
 		margin: auto;
-		inset: 0;
-		border: 2px solid #222;
-		border-left-color: #867ae0;
+		top: 0;
+		bottom: 0;
+		left: 0;
+		right: 0;
+		border-top: 2px solid #222;
+		border-right: 2px solid #222;
+		border-bottom: 2px solid #222;
+		border-left: 2px solid #867ae0;
+		transform: translateZ(0);
 		animation: page-loader 1.1s infinite linear;
 	}
 	</style>
 </head>
 <body>
-	<!-- The game draws into this canvas -->
-	<canvas id="canvas" width="800" height="600" tabindex="-1" oncontextmenu="event.preventDefault()"></canvas>
-
+    <!-- Create the canvas that the C++ code will draw into -->
+    <canvas id="canvas" oncontextmenu="event.preventDefault()"></canvas>
 	<div class="info-overlay" id="loading">
 		<div id="spinner"></div>
 		<div id="status">Downloading...</div>
+		<div>
+			<progress value="0" max="100" id="progress" hidden=1></progress>  
+		</div>
 	</div>
 	<div class="info-overlay" id="select-version">
-		<a href="#" id="load">Click here to load</a><br>
-		~@DOWNLOAD_SIZE@mb
+		<a href="#" id="load">Click here to load</a><br/>
+		~26.6mb
 	</div>
-
-	<script>
-		var statusElement = document.getElementById('status');
-		var spinnerElement = document.getElementById('spinner');
-		var loadingElement = document.getElementById('loading');
-
-		/* The click also allows the game to make sound. */
-		document.getElementById('select-version').style.display = 'block';
-		document.getElementById('load').addEventListener('click', (ev) => {
+    <!-- Allow the C++ to access the canvas element -->
+    <script type='text/javascript'>
+		var loadScript = (ev, src) => {
 			ev.preventDefault();
-			document.getElementById('select-version').style.display = 'none';
-			loadingElement.style.display = 'block';
-			var s = document.createElement('script');
-			s.src = 'index.js';
-			s.onerror = () => fail('The download failed. Please reload.');
-			document.head.appendChild(s);
-		});
 
-		var fail = (text) => {
-			spinnerElement.style.display = 'none';
-			loadingElement.style.display = 'block';
-			Module.canvas.style.visibility = 'hidden';
-			statusElement.textContent = text;
+			// Hide select-version, show loader
+			document.getElementById('select-version').style.display = 'none';
+			document.getElementById('loading').style.display = 'block';
+
+			// Load the requested script
+			var s = document.createElement('script');
+			s.setAttribute('src', src);
+			document.head.appendChild(s);
 		};
 
+		document.getElementById('select-version').style.display = 'block';
+		document.getElementById('load').addEventListener('click', (ev) => loadScript(ev, 'index.js'));
+
+		var statusElement = document.getElementById('status');
+		var progressElement = document.getElementById('progress');
+		var spinnerElement = document.getElementById('spinner');
+    
 		var Module = {
+			preRun: [],
+			postRun: [],
+			print: function(text) {
+				if (arguments.length > 1) text = Array.prototype.slice.call(arguments).join(' ');
+				console.log(text);
+			},
 			canvas: document.getElementById('canvas'),
 			setStatus: (text) => {
-				/* "Downloading data... (done/total)" */
-				var parts = text.match(/\((\d+)\/(\d+)\)/);
-				if (parts)
-					statusElement.textContent = 'Downloading... ' + Math.floor(parts[1] * 100 / parts[2]) + '%';
+				if (!Module.setStatus.last) {
+					Module.setStatus.last = { time: Date.now(), text: '' };
+				}
+				if (text === Module.setStatus.last.text) {
+					return;
+				}
+				var m = text.match(/([^(]+)\((\d+(\.\d+)?)\/(\d+)\)/);
+				var now = Date.now();
+				if (m && now - Module.setStatus.last.time < 30) {
+					return; // if this is a progress update, skip it if too soon
+				}
+				Module.setStatus.last.time = now;
+				Module.setStatus.last.text = text;
+				if (m) {
+					text = m[1];
+					progressElement.value = parseInt(m[2])*100;
+					progressElement.max = parseInt(m[4])*100;
+					progressElement.hidden = false;
+					spinnerElement.hidden = false;
+				} else {
+					progressElement.value = null;
+					progressElement.max = null;
+					progressElement.hidden = true;
+					if (!text) {
+						spinnerElement.hidden = true;
+						document.getElementById('loading').style.display = 'none';
+					}
+				}
+				statusElement.innerHTML = text;
 			},
-			onRuntimeInitialized: () => {
-				loadingElement.style.display = 'none';
-				/* The page may be closed without a warning, so the game is saved whenever it's hidden. */
-				document.addEventListener('visibilitychange', () => document.hidden ? Module._WebPageHidden() : Module._WebPageShown());
-				window.addEventListener('pagehide', () => Module._WebPageHidden());
-				document.addEventListener('fullscreenchange', () => Module._WebFullscreenChanged(document.fullscreenElement ? 1 : 0));
-			},
-			onAbort: () => fail('Sorry, the game has crashed. Please reload.'),
-			onExit: (code) => fail(code ? 'The game cannot start here. It needs WebGL.' : 'The game has ended.'),
+			totalDependencies: 0,
+			monitorRunDependencies: (left) => {
+				Module.totalDependencies = Math.max(Module.totalDependencies, left);
+				Module.setStatus(left ? 'preparing... (' + (Module.totalDependencies-left) + '/' + Module.totalDependencies + ')' : 'all downloads complete.');
+			}
 		};
-		Module.canvas.addEventListener('webglcontextlost', () => fail('The graphics were reset. Please reload.'));
-	</script>
+		Module.setStatus('downloading...');
+		window.onerror = () => {
+			Module.setStatus('Exception thrown, see JavaScript console');
+			document.getElementById('loading').style.display = 'block';
+			spinnerElement.style.display = 'none';
+			Module.setStatus = (text) => {
+				if (text) {
+					console.error('[post-exception status] ' + text);
+				}
+			};
+		};
+    </script>
 </body>
 </html>
