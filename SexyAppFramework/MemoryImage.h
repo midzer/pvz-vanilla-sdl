@@ -16,7 +16,6 @@ public:
 	uint32_t*					mBits;
 	int						mBitsChangedCount;
 	void*					mD3DData;
-	uint32_t					mRenderFlags;	// see RENDERIMAGEFLAG_SANDING
 
 
 	bool					mForcedMode;

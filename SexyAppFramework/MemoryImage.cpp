@@ -30,7 +30,6 @@ MemoryImage::MemoryImage(const MemoryImage& theMemoryImage) :
 	Image(theMemoryImage),
 	mBitsChangedCount(theMemoryImage.mBitsChangedCount),
 	mD3DData(NULL),
-	mRenderFlags(theMemoryImage.mRenderFlags),
 	mForcedMode(theMemoryImage.mForcedMode),
 	mHasTrans(theMemoryImage.mHasTrans),
 	mHasAlpha(theMemoryImage.mHasAlpha),
@@ -75,7 +74,6 @@ void MemoryImage::Init()
 	mIsVolatile = false;
 
 	mD3DData = NULL;
-	mRenderFlags = 0;
 	mBitsChangedCount = 0;
 
 	mPurgeBits = false;
@@ -1033,8 +1031,8 @@ bool MemoryImage::BltRotatedClipHelper(float &theX, float &theY, const Rect &the
 	float aSin = sinf(theRot);
 
 	// Map the four corners and find the bounding rectangle
-	float px[4] = { 0, theSrcRect.mWidth, theSrcRect.mWidth, 0 };
-	float py[4] = { 0, 0, theSrcRect.mHeight, theSrcRect.mHeight };
+	float px[4] = { 0, (float)theSrcRect.mWidth, (float)theSrcRect.mWidth, 0 };
+	float py[4] = { 0, 0, (float)theSrcRect.mHeight, (float)theSrcRect.mHeight };
 	float aMinX = 10000000;
 	float aMaxX = -10000000;
 	float aMinY = 10000000;

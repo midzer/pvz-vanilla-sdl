@@ -11,16 +11,42 @@ using namespace Sexy;
 
 static const int MAX_BATCH_VERTICES = 65536;	// limit of the 16 bit indices
 
+static const int SHARED_PAGE_SIZE = 2048;
+static const int MAX_SHARED_SIZE = 512;			// larger images get a texture of their own
+static const int MAX_SHARED_AREA = 512 * 256;
+static const int TILE = 32;						// large images are cut into tiles, see FindParts
+
 namespace Sexy
 {
-struct TextureData
+// A texture. Small images share one, so that they can be drawn together
+struct TexturePage
 {
 	GLuint					mTexture;
-	int						mWidth, mHeight;
-	int						mBitsChangedCount;
-	int						mBatchSerial;		// last batch that uses this texture
+	bool					mShared;
 	bool					mLinear;
 	bool					mWrap;
+	int						mNumImages;
+	int						mBatchSerial;		// last batch that uses this page
+	std::vector<Point>		mSkyline;			// the used part: from mX to the next one's mX it goes down to mY
+};
+
+// The place of an image
+struct TextureData
+{
+	struct Part
+	{
+		Rect				mRect;
+		bool				mOpaque;
+	};
+
+	TexturePage*			mPage;
+	int						mX, mY;
+	int						mWidth, mHeight;
+	float					mScaleX, mScaleY;	// from pixels to texture coordinates
+	int						mBitsChangedCount;
+	int						mBatchSerial;		// last batch that uses this image
+	Rect					mBounds;			// everything outside is transparent
+	std::vector<Part>		mParts;				// what has to be drawn of a large image, empty if it's all of mBounds
 };
 }
 
@@ -99,35 +125,170 @@ static GLuint CreateProgram(const char* theFragmentShader)
 	return aProgram;
 }
 
-static TextureData* CreateTexture(int theWidth, int theHeight, const void* theBits)
+static TexturePage* CreatePage(int theWidth, int theHeight, const void* theBits, bool isShared)
 {
-	TextureData* aData = new TextureData();
-	aData->mWidth = theWidth;
-	aData->mHeight = theHeight;
-	aData->mBitsChangedCount = 0;
-	aData->mBatchSerial = -1;
-	aData->mLinear = true;
-	aData->mWrap = false;
+	TexturePage* aPage = new TexturePage();
+	aPage->mShared = isShared;
+	aPage->mLinear = true;
+	aPage->mWrap = false;
+	aPage->mNumImages = 0;
+	aPage->mBatchSerial = -1;
+	aPage->mSkyline.push_back(Point(0, 0));
 
-	glGenTextures(1, &aData->mTexture);
-	glBindTexture(GL_TEXTURE_2D, aData->mTexture);
+	glGenTextures(1, &aPage->mTexture);
+	glBindTexture(GL_TEXTURE_2D, aPage->mTexture);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
 	glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
 	glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, theWidth, theHeight, 0, GL_RGBA, GL_UNSIGNED_BYTE, theBits);
-	return aData;
+	return aPage;
 }
 
-static void DeleteTexture(TextureData* theData)
+static void DeletePage(TexturePage* thePage)
 {
-	glDeleteTextures(1, &theData->mTexture);
-	delete theData;
+	glDeleteTextures(1, &thePage->mTexture);
+	delete thePage;
 }
 
-static inline uint32_t PackColor(const Color& theColor)
+// Finds the highest free place in a shared page
+static bool FindPlace(TexturePage* thePage, int theWidth, int theHeight, int& theX, int& theY)
 {
-	return ((uint32_t)(theColor.mAlpha & 0xFF) << 24) | ((theColor.mRed & 0xFF) << 16) | ((theColor.mGreen & 0xFF) << 8) | (theColor.mBlue & 0xFF);
+	std::vector<Point>& aLine = thePage->mSkyline;
+	int aBest = -1, aBestY = SHARED_PAGE_SIZE;
+	for (size_t i = 0; i < aLine.size() && aLine[i].mX + theWidth <= SHARED_PAGE_SIZE; i++)
+	{
+		int aTop = 0;
+		for (size_t j = i; j < aLine.size() && aLine[j].mX < aLine[i].mX + theWidth; j++)
+			aTop = max(aTop, aLine[j].mY);
+		if (aTop + theHeight <= SHARED_PAGE_SIZE && aTop < aBestY)
+		{
+			aBest = (int)i;
+			aBestY = aTop;
+		}
+	}
+	if (aBest == -1)
+		return false;
+
+	theX = aLine[aBest].mX;
+	theY = aBestY;
+	int anEnd = theX + theWidth;
+	size_t aNext = aBest;
+	int aLastY = 0;
+	while (aNext < aLine.size() && aLine[aNext].mX < anEnd)
+		aLastY = aLine[aNext++].mY;
+	bool hasRest = anEnd < SHARED_PAGE_SIZE && (aNext == aLine.size() || aLine[aNext].mX > anEnd);
+	aLine.erase(aLine.begin() + aBest, aLine.begin() + aNext);
+	if (hasRest)
+		aLine.insert(aLine.begin() + aBest, Point(anEnd, aLastY));
+	aLine.insert(aLine.begin() + aBest, Point(theX, theY + theHeight));
+	return true;
+}
+
+// The game screen is slow to fill on old graphics cards, and large images are often mostly empty.
+// So this finds out what has to be drawn at all, and what doesn't need blending.
+static void FindParts(TextureData* theData, const uint32_t* theBits)
+{
+	const int aWidth = theData->mWidth, aHeight = theData->mHeight;
+	theData->mParts.clear();
+
+	int aLeft = aWidth, aTop = aHeight, aRight = 0, aBottom = 0;
+	for (int y = 0; y < aHeight; y++)
+	{
+		const uint32_t* aRow = theBits + y * aWidth;
+		int x1 = 0;
+		while (x1 < aWidth && (aRow[x1] >> 24) == 0)
+			x1++;
+		if (x1 == aWidth)
+			continue;
+		int x2 = aWidth;
+		while ((aRow[x2 - 1] >> 24) == 0)
+			x2--;
+		aLeft = min(aLeft, x1);
+		aRight = max(aRight, x2);
+		aTop = min(aTop, y);
+		aBottom = y + 1;
+	}
+	if (aRight == 0)
+	{
+		theData->mBounds = Rect(0, 0, 0, 0);
+		return;
+	}
+	// The filter mixes neighbours
+	aLeft = max(aLeft - 1, 0);
+	aTop = max(aTop - 1, 0);
+	aRight = min(aRight + 1, aWidth);
+	aBottom = min(aBottom + 1, aHeight);
+	theData->mBounds = Rect(aLeft, aTop, aRight - aLeft, aBottom - aTop);
+	// Switching costs more than it saves for the small ones
+	if (theData->mPage->mShared)
+		return;
+
+	enum { EMPTY, MIXED, OPAQUE };
+	int aCols = (aWidth + TILE - 1) / TILE, aRows = (aHeight + TILE - 1) / TILE;
+	std::vector<uint8_t> aTiles(aCols * aRows);
+	bool isUniform = true;
+	for (int aRow = 0; aRow < aRows; aRow++)
+		for (int aCol = 0; aCol < aCols; aCol++)
+		{
+			uint32_t anAnd = 0xFF000000, anOr = 0;
+			int x1 = max(aCol * TILE - 1, 0), x2 = min((aCol + 1) * TILE + 1, aWidth);
+			for (int y = max(aRow * TILE - 1, 0); y < min((aRow + 1) * TILE + 1, aHeight); y++)
+				for (int x = x1; x < x2; x++)
+				{
+					anAnd &= theBits[y * aWidth + x];
+					anOr |= theBits[y * aWidth + x];
+				}
+			uint8_t aTile = (anOr >> 24) == 0 ? EMPTY : (anAnd == 0xFF000000 ? OPAQUE : MIXED);
+			aTiles[aRow * aCols + aCol] = aTile;
+			isUniform = isUniform && aTile == aTiles[0];
+		}
+	if (isUniform && aTiles[0] == MIXED)
+		return;
+
+	// Largest rectangles of the same kind, opaque ones first
+	for (int aKind = OPAQUE; aKind > EMPTY; aKind--)
+		for (int aRow = 0; aRow < aRows; aRow++)
+			for (int aCol = 0; aCol < aCols; aCol++)
+			{
+				if (aTiles[aRow * aCols + aCol] != aKind)
+					continue;
+
+				int anEndCol = aCol + 1;
+				while (anEndCol < aCols && aTiles[aRow * aCols + anEndCol] == aKind)
+					anEndCol++;
+				int anEndRow = aRow + 1;
+				while (anEndRow < aRows && std::all_of(&aTiles[anEndRow * aCols + aCol], &aTiles[anEndRow * aCols + anEndCol], [&](uint8_t aTile) { return aTile == aKind; }))
+					anEndRow++;
+				for (int y = aRow; y < anEndRow; y++)
+					std::fill(&aTiles[y * aCols + aCol], &aTiles[y * aCols + anEndCol], (uint8_t)EMPTY);
+
+				Rect aRect(aCol * TILE, aRow * TILE, (anEndCol - aCol) * TILE, (anEndRow - aRow) * TILE);
+				theData->mParts.push_back({ aRect.Intersection(theData->mBounds), aKind == OPAQUE });
+			}
+}
+
+// Colours are multiplied with their alpha value beforehand. This way the filter doesn't bring in the colour of transparent pixels,
+// and additive drawing only differs by an alpha value of 0
+static inline uint32_t Premultiply(uint32_t theColor)
+{
+	uint32_t anAlpha = theColor >> 24;
+	uint32_t anRB = (theColor & 0xFF00FF) * anAlpha + 0x800080;
+	uint32_t aG = (theColor & 0x00FF00) * anAlpha + 0x008000;
+	anRB = ((anRB + ((anRB >> 8) & 0xFF00FF)) >> 8) & 0xFF00FF;
+	aG = ((aG + ((aG >> 8) & 0x00FF00)) >> 8) & 0x00FF00;
+	return (theColor & 0xFF000000) | anRB | aG;
+}
+
+static inline uint32_t PackColor(uint32_t theColor, int theDrawMode)
+{
+	theColor = Premultiply(theColor);
+	return theDrawMode == Graphics::DRAWMODE_NORMAL ? theColor : theColor & 0xFFFFFF;
+}
+
+static inline uint32_t PackColor(const Color& theColor, int theDrawMode)
+{
+	return PackColor(((uint32_t)(theColor.mAlpha & 0xFF) << 24) | ((theColor.mRed & 0xFF) << 16) | ((theColor.mGreen & 0xFF) << 8) | (theColor.mBlue & 0xFF), theDrawMode);
 }
 
 GLInterface::GLInterface(SexyAppBase* theApp)
@@ -200,7 +361,9 @@ bool GLInterface::Init(SDL_Window* theWindow)
 	glVertexAttribPointer(ATTRIB_COLOR, 4, GL_UNSIGNED_BYTE, GL_TRUE, sizeof(GLVertex), (void*)offsetof(GLVertex, color));
 
 	const uint32_t aWhite = 0xFFFFFFFF;
-	mWhiteTexture = CreateTexture(1, 1, &aWhite);
+	mWhiteTexture = new TextureData();
+	mWhiteTexture->mPage = CreatePage(1, 1, &aWhite, false);
+	mWhiteTexture->mBatchSerial = -1;
 
 	mVertices.reserve(MAX_BATCH_VERTICES);
 	mIndices.reserve(MAX_BATCH_VERTICES * 3 / 2);
@@ -223,9 +386,14 @@ void GLInterface::Cleanup()
 	}
 	mImageSet.clear();
 
+	for (TexturePage* aPage : mPages)
+		DeletePage(aPage);
+	mPages.clear();
+	DeletePage(mWhiteTexture->mPage);
+	delete mWhiteTexture;
+
 	SDL_GL_DeleteContext(mContext);		// frees the other objects as well
 	mContext = NULL;
-	delete mWhiteTexture;
 	mWhiteTexture = NULL;
 }
 
@@ -265,9 +433,9 @@ void GLInterface::BeginFrame()
 	{
 		if (mScreenFramebuffer == 0)
 		{
-			TextureData* aTexture = CreateTexture(mWidth, mHeight, NULL);
-			mScreenTexture = aTexture->mTexture;
-			delete aTexture;
+			TexturePage* aPage = CreatePage(mWidth, mHeight, NULL, false);
+			mScreenTexture = aPage->mTexture;
+			delete aPage;
 			glGenFramebuffers(1, &mScreenFramebuffer);
 			glBindFramebuffer(GL_FRAMEBUFFER, mScreenFramebuffer);
 			glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, mScreenTexture, 0);
@@ -278,6 +446,7 @@ void GLInterface::BeginFrame()
 	glClearColor(0, 0, 0, 1);
 	glClear(GL_COLOR_BUFFER_BIT);
 	glEnable(GL_BLEND);
+	glBlendFunc(GL_ONE, GL_ONE_MINUS_SRC_ALPHA);
 	glUseProgram(mProgram);
 }
 
@@ -289,31 +458,40 @@ void GLInterface::Flush()
 	glBufferData(GL_ARRAY_BUFFER, mVertices.size() * sizeof(GLVertex), mVertices.data(), GL_STREAM_DRAW);
 	glBufferData(GL_ELEMENT_ARRAY_BUFFER, mIndices.size() * sizeof(uint16_t), mIndices.data(), GL_STREAM_DRAW);
 
-	int aBlend = -1;
+	bool isBlending = true;
+	TexturePage* aLastPage = NULL;
 	for (const DrawCall& aCall : mDrawCalls)
 	{
 		const DrawState& aState = aCall.mState;
-		TextureData* aTexture = aState.mTexture;
-		glBindTexture(GL_TEXTURE_2D, aTexture->mTexture);
-		if (aTexture->mLinear != aState.mLinear)
+		TexturePage* aPage = aState.mPage;
+		if (aPage != aLastPage)
+			glBindTexture(GL_TEXTURE_2D, aPage->mTexture);
+		aLastPage = aPage;
+		if (aPage->mLinear != aState.mLinear)
 		{
-			aTexture->mLinear = aState.mLinear;
+			aPage->mLinear = aState.mLinear;
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, aState.mLinear ? GL_LINEAR : GL_NEAREST);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, aState.mLinear ? GL_LINEAR : GL_NEAREST);
 		}
-		if (aTexture->mWrap != aState.mWrap)
+		if (aPage->mWrap != aState.mWrap)
 		{
-			aTexture->mWrap = aState.mWrap;
+			aPage->mWrap = aState.mWrap;
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, aState.mWrap ? GL_REPEAT : GL_CLAMP_TO_EDGE);
 			glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, aState.mWrap ? GL_REPEAT : GL_CLAMP_TO_EDGE);
 		}
-		if (aBlend != (int)aState.mAdditive)
+		if (isBlending == aState.mOpaque)
 		{
-			aBlend = aState.mAdditive;
-			glBlendFunc(GL_SRC_ALPHA, aState.mAdditive ? GL_ONE : GL_ONE_MINUS_SRC_ALPHA);
+			isBlending = !aState.mOpaque;
+			if (isBlending)
+				glEnable(GL_BLEND);
+			else
+				glDisable(GL_BLEND);
 		}
 		glDrawElements(GL_TRIANGLES, aCall.mNumIndices, GL_UNSIGNED_SHORT, (void*)(aCall.mFirstIndex * sizeof(uint16_t)));
 	}
+
+	if (!isBlending)
+		glEnable(GL_BLEND);
 
 	mCurFrameDrawCalls += (int)mDrawCalls.size();
 	mCurFrameVertices += (int)mVertices.size();
@@ -374,31 +552,99 @@ void GLInterface::ReadScreen(ImageLib::Image* theImage)
 ///////////////////////////////////////////////////////////////////////////////
 // Textures
 
+// Finds room for an image. Shared pages are only emptied as a whole
+void GLInterface::PlaceTexture(TextureData* theData, int theWidth, int theHeight)
+{
+	theData->mWidth = theWidth;
+	theData->mHeight = theHeight;
+	theData->mPage = NULL;
+	theData->mX = theData->mY = 0;
+	bool isShared = max(theWidth, theHeight) <= MAX_SHARED_SIZE && theWidth * theHeight <= MAX_SHARED_AREA;
+	if (isShared)
+	{
+		// With a border, because the filter also reads the pixels next to the image
+		for (size_t i = 0; i < mPages.size() && theData->mPage == NULL; i++)
+			if (FindPlace(mPages[i], theWidth + 2, theHeight + 2, theData->mX, theData->mY))
+				theData->mPage = mPages[i];
+		if (theData->mPage == NULL)
+		{
+			theData->mPage = CreatePage(SHARED_PAGE_SIZE, SHARED_PAGE_SIZE, NULL, true);
+			mPages.push_back(theData->mPage);
+			FindPlace(theData->mPage, theWidth + 2, theHeight + 2, theData->mX, theData->mY);
+		}
+		theData->mX++;
+		theData->mY++;
+		theData->mScaleX = theData->mScaleY = 1.0f / SHARED_PAGE_SIZE;
+	}
+	else
+	{
+		theData->mPage = CreatePage(theWidth, theHeight, NULL, false);
+		theData->mScaleX = 1.0f / theWidth;
+		theData->mScaleY = 1.0f / theHeight;
+	}
+	theData->mPage->mNumImages++;
+}
+
+void GLInterface::DeleteTexture(TextureData* theData)
+{
+	TexturePage* aPage = theData->mPage;
+	if (--aPage->mNumImages == 0)
+	{
+		if (aPage->mBatchSerial == mBatchSerial)
+			Flush();
+		if (aPage->mShared)
+			aPage->mSkyline.assign(1, Point(0, 0));
+		else
+			DeletePage(aPage);
+	}
+	delete theData;
+}
+
 bool GLInterface::CreateImageTexture(MemoryImage *theImage)
 {
 	TextureData* aData = (TextureData*)theImage->mD3DData;
 	if (aData != NULL && aData->mBitsChangedCount == theImage->mBitsChangedCount)
 		return true;
 
-	if (theImage->mWidth <= 0 || theImage->mHeight <= 0)
+	const int aWidth = theImage->mWidth, aHeight = theImage->mHeight;
+	if (aWidth <= 0 || aHeight <= 0)
 		return false;
 
 	uint32_t* aBits = theImage->GetBits();
-	if (aData == NULL || aData->mWidth != theImage->mWidth || aData->mHeight != theImage->mHeight)
+	if (aData == NULL || aData->mWidth != aWidth || aData->mHeight != aHeight)
 	{
 		RemoveMemoryImage(theImage);
-		aData = CreateTexture(theImage->mWidth, theImage->mHeight, aBits);
+		aData = new TextureData();
+		aData->mBatchSerial = -1;
+		PlaceTexture(aData, aWidth, aHeight);
 		theImage->mD3DData = aData;
 		mImageSet.insert(theImage);
 	}
-	else
-	{
-		if (aData->mBatchSerial == mBatchSerial)
-			Flush();
-		glBindTexture(GL_TEXTURE_2D, aData->mTexture);
-		glTexSubImage2D(GL_TEXTURE_2D, 0, 0, 0, aData->mWidth, aData->mHeight, GL_RGBA, GL_UNSIGNED_BYTE, aBits);
-	}
+	else if (aData->mBatchSerial == mBatchSerial)
+		Flush();
 	aData->mBitsChangedCount = theImage->mBitsChangedCount;
+	FindParts(aData, aBits);
+
+	const int aBorder = aData->mPage->mShared ? 1 : 0;
+	const int aFullWidth = aWidth + 2 * aBorder, aFullHeight = aHeight + 2 * aBorder;
+	static std::vector<uint32_t> aBuffer;
+	aBuffer.resize(aFullWidth * aFullHeight);
+	for (int y = 0; y < aFullHeight; y++)
+	{
+		const uint32_t* aSrc = aBits + max(0, min(y - aBorder, aHeight - 1)) * aWidth;
+		uint32_t* aDest = &aBuffer[y * aFullWidth + aBorder];
+		for (int x = 0; x < aWidth; x++)
+			aDest[x] = Premultiply(aSrc[x]);
+		if (aBorder)
+		{
+			aDest[-1] = aDest[0];
+			aDest[aWidth] = aDest[aWidth - 1];
+		}
+	}
+	glBindTexture(GL_TEXTURE_2D, aData->mPage->mTexture);
+	glTexSubImage2D(GL_TEXTURE_2D, 0, aData->mX - aBorder, aData->mY - aBorder, aFullWidth, aFullHeight, GL_RGBA, GL_UNSIGNED_BYTE, aBuffer.data());
+	if (aBuffer.capacity() > 1024 * 1024)
+		std::vector<uint32_t>().swap(aBuffer);
 
 	if (theImage->mPurgeBits)
 		theImage->PurgeBits();
@@ -423,10 +669,19 @@ bool GLInterface::RecoverBits(MemoryImage* theImage)
 	GLuint aFramebuffer;
 	glGenFramebuffers(1, &aFramebuffer);
 	glBindFramebuffer(GL_FRAMEBUFFER, aFramebuffer);
-	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, aData->mTexture, 0);
+	glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, aData->mPage->mTexture, 0);
 	bool success = glCheckFramebufferStatus(GL_FRAMEBUFFER) == GL_FRAMEBUFFER_COMPLETE;
 	if (success)
-		glReadPixels(0, 0, aData->mWidth, aData->mHeight, GL_RGBA, GL_UNSIGNED_BYTE, theImage->mBits);
+	{
+		glReadPixels(aData->mX, aData->mY, aData->mWidth, aData->mHeight, GL_RGBA, GL_UNSIGNED_BYTE, theImage->mBits);
+		for (int i = 0; i < aData->mWidth * aData->mHeight; i++)
+		{
+			uint32_t c = theImage->mBits[i], anAlpha = c >> 24;
+			if (anAlpha != 0 && anAlpha != 255)
+				theImage->mBits[i] = (anAlpha << 24) | (min(((c >> 16) & 0xFF) * 255 / anAlpha, 255u) << 16) |
+					(min(((c >> 8) & 0xFF) * 255 / anAlpha, 255u) << 8) | min((c & 0xFF) * 255 / anAlpha, 255u);
+		}
+	}
 	glBindFramebuffer(GL_FRAMEBUFFER, anOldFramebuffer);
 	glDeleteFramebuffers(1, &aFramebuffer);
 	return success;
@@ -448,7 +703,7 @@ void GLInterface::RemoveMemoryImage(MemoryImage *theImage)
 ///////////////////////////////////////////////////////////////////////////////
 // Collecting geometry
 
-GLVertex* GLInterface::AddPrimitive(TextureData* theTexture, int theDrawMode, bool linearFilter, int theNumVertices, int theNumIndices, uint16_t*& theIndices, int& theFirstVertex)
+GLVertex* GLInterface::AddPrimitive(TextureData* theTexture, bool linearFilter, bool isOpaque, int theNumVertices, int theNumIndices, uint16_t*& theIndices, int& theFirstVertex)
 {
 	if (!mFrameBegun)
 		BeginFrame();
@@ -457,9 +712,9 @@ GLVertex* GLInterface::AddPrimitive(TextureData* theTexture, int theDrawMode, bo
 
 	if (theTexture == NULL)
 		theTexture = mWhiteTexture;
-	theTexture->mBatchSerial = mBatchSerial;
+	theTexture->mBatchSerial = theTexture->mPage->mBatchSerial = mBatchSerial;
 
-	DrawState aState = { theTexture, theDrawMode != Graphics::DRAWMODE_NORMAL, linearFilter, mWrap };
+	DrawState aState = { theTexture->mPage, linearFilter, mWrap, isOpaque };
 	if (mDrawCalls.empty() || !(mDrawCalls.back().mState == aState))
 		mDrawCalls.push_back(DrawCall{ aState, (int)mIndices.size(), 0 });
 	mDrawCalls.back().mNumIndices += theNumIndices;
@@ -471,11 +726,11 @@ GLVertex* GLInterface::AddPrimitive(TextureData* theTexture, int theDrawMode, bo
 	return &mVertices[theFirstVertex];
 }
 
-void GLInterface::AddPolygon(TextureData* theTexture, int theDrawMode, bool linearFilter, const GLVertex* theVertices, int theNumVertices)
+void GLInterface::AddPolygon(TextureData* theTexture, bool linearFilter, const GLVertex* theVertices, int theNumVertices, bool isOpaque)
 {
 	uint16_t* anIndices;
 	int aFirst;
-	GLVertex* aDest = AddPrimitive(theTexture, theDrawMode, linearFilter, theNumVertices, (theNumVertices - 2) * 3, anIndices, aFirst);
+	GLVertex* aDest = AddPrimitive(theTexture, linearFilter, isOpaque, theNumVertices, (theNumVertices - 2) * 3, anIndices, aFirst);
 	memcpy(aDest, theVertices, theNumVertices * sizeof(GLVertex));
 	for (int i = 2; i < theNumVertices; i++)
 	{
@@ -525,7 +780,7 @@ static void ClipEdge(std::vector<GLVertex>& theIn, std::vector<GLVertex>& theOut
 	theIn.swap(theOut);
 }
 
-void GLInterface::AddPolygonClipped(TextureData* theTexture, int theDrawMode, bool linearFilter, const GLVertex* theVertices, int theNumVertices, const Rect* theClipRect)
+void GLInterface::AddPolygonClipped(TextureData* theTexture, bool linearFilter, const GLVertex* theVertices, int theNumVertices, const Rect* theClipRect, bool isOpaque)
 {
 	if (theClipRect != NULL)
 	{
@@ -556,11 +811,11 @@ void GLInterface::AddPolygonClipped(TextureData* theTexture, int theDrawMode, bo
 			ClipEdge<&GLVertex::x>(aList, aTemp, -1, aRight);
 			ClipEdge<&GLVertex::y>(aList, aTemp, -1, aBottom);
 			if (aList.size() >= 3)
-				AddPolygon(theTexture, theDrawMode, linearFilter, aList.data(), (int)aList.size());
+				AddPolygon(theTexture, linearFilter, aList.data(), (int)aList.size(), isOpaque);
 			return;
 		}
 	}
-	AddPolygon(theTexture, theDrawMode, linearFilter, theVertices, theNumVertices);
+	AddPolygon(theTexture, linearFilter, theVertices, theNumVertices, isOpaque);
 }
 
 ///////////////////////////////////////////////////////////////////////////////
@@ -595,18 +850,57 @@ void GLInterface::Blt(Image* theImage, float theX, float theY, const Rect& theSr
 	if (aTexture == NULL)
 		return;
 
-	// At whole pixel positions both filters give the same result, and a uniform filter saves draw calls
-	if (theX == floorf(theX) && theY == floorf(theY))
-		linearFilter = true;
+	// Without a filter the pixels move to whole positions. This way it's the same with one, and that saves draw calls
+	if (!linearFilter)
+	{
+		theX = ceilf(theX - 0.5f);
+		theY = ceilf(theY - 0.5f);
+	}
 
-	float x1 = theX - 0.5f, x2 = x1 + theSrcRect.mWidth;
-	float y1 = theY - 0.5f, y2 = y1 + theSrcRect.mHeight;
-	float u1 = (float)theSrcRect.mX / aTexture->mWidth, u2 = (float)(theSrcRect.mX + theSrcRect.mWidth) / aTexture->mWidth;
-	float v1 = (float)theSrcRect.mY / aTexture->mHeight, v2 = (float)(theSrcRect.mY + theSrcRect.mHeight) / aTexture->mHeight;
-	uint32_t aColor = PackColor(theColor);
+	SexyMatrix3 aMatrix;
+	aMatrix.LoadIdentity();
+	aMatrix.m02 = theX - 0.5f;
+	aMatrix.m12 = theY - 0.5f;
+	AddImage(aTexture, theSrcRect, aMatrix, theColor, theDrawMode, true, NULL);
+}
 
-	const GLVertex aVertices[4] = { { x1, y1, u1, v1, aColor }, { x1, y2, u1, v2, aColor }, { x2, y2, u2, v2, aColor }, { x2, y1, u2, v1, aColor } };
-	AddPolygon(aTexture, theDrawMode, linearFilter, aVertices, 4);
+// theMatrix goes from the pixels of theSrcRect to the screen
+void GLInterface::AddImage(TextureData* theTexture, const Rect& theSrcRect, const SexyMatrix3& theMatrix, const Color& theColor, int theDrawMode, bool linearFilter, const Rect* theClipRect)
+{
+	const uint32_t aColor = PackColor(theColor, theDrawMode);
+	auto addRect = [&](const Rect& theRect, bool isOpaque)
+	{
+		// Relative to theSrcRect
+		float x1 = theRect.mX - theSrcRect.mX, x2 = x1 + theRect.mWidth;
+		float y1 = theRect.mY - theSrcRect.mY, y2 = y1 + theRect.mHeight;
+		float u1 = (theTexture->mX + theRect.mX) * theTexture->mScaleX, u2 = u1 + theRect.mWidth * theTexture->mScaleX;
+		float v1 = (theTexture->mY + theRect.mY) * theTexture->mScaleY, v2 = v1 + theRect.mHeight * theTexture->mScaleY;
+		const SexyMatrix3& m = theMatrix;
+		const GLVertex aVertices[4] =
+		{
+			{ m.m00*x1 + m.m01*y1 + m.m02, m.m10*x1 + m.m11*y1 + m.m12, u1, v1, aColor },
+			{ m.m00*x1 + m.m01*y2 + m.m02, m.m10*x1 + m.m11*y2 + m.m12, u1, v2, aColor },
+			{ m.m00*x2 + m.m01*y2 + m.m02, m.m10*x2 + m.m11*y2 + m.m12, u2, v2, aColor },
+			{ m.m00*x2 + m.m01*y1 + m.m02, m.m10*x2 + m.m11*y1 + m.m12, u2, v1, aColor }
+		};
+		AddPolygonClipped(theTexture, linearFilter, aVertices, 4, theClipRect, isOpaque);
+	};
+
+	// Turned parts could show gaps where they meet
+	if (!theTexture->mParts.empty() && theMatrix.m01 == 0 && theMatrix.m10 == 0)
+	{
+		for (const TextureData::Part& aPart : theTexture->mParts)
+		{
+			Rect aRect = aPart.mRect.Intersection(theSrcRect);
+			if (aRect.mWidth > 0 && aRect.mHeight > 0)
+				addRect(aRect, aPart.mOpaque && (aColor >> 24) == 255);
+		}
+		return;
+	}
+
+	Rect aRect = theTexture->mBounds.Intersection(theSrcRect);
+	if (aRect.mWidth > 0 && aRect.mHeight > 0)
+		addRect(aRect, false);
 }
 
 void GLInterface::BltMirror(Image* theImage, float theX, float theY, const Rect& theSrcRect, const Color& theColor, int theDrawMode, bool linearFilter)
@@ -691,28 +985,28 @@ void GLInterface::BltTransformed(Image* theImage, const Rect* theClipRect, const
 		aTrans = &aCombined;
 	}
 
-	float x1 = 0, y1 = 0;
-	float aPixelCorrect = 0.5f;
+	SexyMatrix3 aMatrix = *aTrans;
+	aMatrix.m02 += theX;
+	aMatrix.m12 += theY;
 	if (center)
 	{
-		x1 = -theSrcRect.mWidth/2.0f;
-		y1 = -theSrcRect.mHeight/2.0f;
-		aPixelCorrect = 0.0f;
+		float x = -theSrcRect.mWidth / 2.0f, y = -theSrcRect.mHeight / 2.0f;
+		aMatrix.m02 += aTrans->m00*x + aTrans->m01*y;
+		aMatrix.m12 += aTrans->m10*x + aTrans->m11*y;
 	}
-	float x2 = x1 + theSrcRect.mWidth;
-	float y2 = y1 + theSrcRect.mHeight;
-	float u1 = (float)theSrcRect.mX / aTexture->mWidth, u2 = (float)(theSrcRect.mX + theSrcRect.mWidth) / aTexture->mWidth;
-	float v1 = (float)theSrcRect.mY / aTexture->mHeight, v2 = (float)(theSrcRect.mY + theSrcRect.mHeight) / aTexture->mHeight;
-	uint32_t aColor = PackColor(theColor);
-
-	GLVertex aVertices[4] = { { x1, y1, u1, v1, aColor }, { x1, y2, u1, v2, aColor }, { x2, y2, u2, v2, aColor }, { x2, y1, u2, v1, aColor } };
-	for (GLVertex& aVertex : aVertices)
+	else
 	{
-		float x = aVertex.x, y = aVertex.y;
-		aVertex.x = aTrans->m00*x + aTrans->m01*y + aTrans->m02 + theX - aPixelCorrect;
-		aVertex.y = aTrans->m10*x + aTrans->m11*y + aTrans->m12 + theY - aPixelCorrect;
+		aMatrix.m02 -= 0.5f;
+		aMatrix.m12 -= 0.5f;
 	}
-	AddPolygonClipped(aTexture, theDrawMode, linearFilter, aVertices, 4, theClipRect);
+	if (!linearFilter && fabsf(aMatrix.m00) == 1 && aMatrix.m11 == 1 && aMatrix.m01 == 0 && aMatrix.m10 == 0)
+	{
+		// As in Blt
+		aMatrix.m02 = ceilf(aMatrix.m02) - 0.5f;
+		aMatrix.m12 = ceilf(aMatrix.m12) - 0.5f;
+		linearFilter = true;
+	}
+	AddImage(aTexture, theSrcRect, aMatrix, theColor, theDrawMode, linearFilter, theClipRect);
 }
 
 void GLInterface::DrawLine(double theStartX, double theStartY, double theEndX, double theEndY, const Color& theColor, int theDrawMode)
@@ -736,7 +1030,7 @@ void GLInterface::DrawLine(double theStartX, double theStartY, double theEndX, d
 	else
 		dx = 0.5f;
 
-	uint32_t aColor = PackColor(theColor);
+	uint32_t aColor = PackColor(theColor, theDrawMode);
 	const GLVertex aVertices[4] =
 	{
 		{ p1.x - dx + dy, p1.y - dy - dx, 0, 0, aColor },
@@ -744,14 +1038,14 @@ void GLInterface::DrawLine(double theStartX, double theStartY, double theEndX, d
 		{ p2.x + dx - dy, p2.y + dy + dx, 0, 0, aColor },
 		{ p2.x + dx + dy, p2.y + dy - dx, 0, 0, aColor }
 	};
-	AddPolygon(NULL, theDrawMode, true, aVertices, 4);
+	AddPolygon(NULL, true, aVertices, 4);
 }
 
 void GLInterface::FillRect(const Rect& theRect, const Color& theColor, int theDrawMode)
 {
 	float x1 = theRect.mX - 0.5f, x2 = x1 + theRect.mWidth;
 	float y1 = theRect.mY - 0.5f, y2 = y1 + theRect.mHeight;
-	uint32_t aColor = PackColor(theColor);
+	uint32_t aColor = PackColor(theColor, theDrawMode);
 
 	GLVertex aVertices[4] = { { x1, y1, 0, 0, aColor }, { x1, y2, 0, 0, aColor }, { x2, y2, 0, 0, aColor }, { x2, y1, 0, 0, aColor } };
 	if (!mTransformStack.empty())
@@ -763,19 +1057,19 @@ void GLInterface::FillRect(const Rect& theRect, const Color& theColor, int theDr
 			aVertex.y = p.y - 0.5f;
 		}
 	}
-	AddPolygon(NULL, theDrawMode, true, aVertices, 4);
+	AddPolygon(NULL, true, aVertices, 4);
 }
 
 void GLInterface::DrawTriangle(const TriVertex &p1, const TriVertex &p2, const TriVertex &p3, const Color &theColor, int theDrawMode)
 {
-	uint32_t aColor = PackColor(theColor);
+	uint32_t aColor = PackColor(theColor, theDrawMode);
 	const GLVertex aVertices[3] = 
 	{
-		{ p1.x, p1.y, 0, 0, p1.color ? p1.color : aColor },
-		{ p2.x, p2.y, 0, 0, p2.color ? p2.color : aColor },
-		{ p3.x, p3.y, 0, 0, p3.color ? p3.color : aColor }
+		{ p1.x, p1.y, 0, 0, p1.color ? PackColor(p1.color, theDrawMode) : aColor },
+		{ p2.x, p2.y, 0, 0, p2.color ? PackColor(p2.color, theDrawMode) : aColor },
+		{ p3.x, p3.y, 0, 0, p3.color ? PackColor(p3.color, theDrawMode) : aColor }
 	};
-	AddPolygon(NULL, theDrawMode, true, aVertices, 3);
+	AddPolygon(NULL, true, aVertices, 3);
 }
 
 void GLInterface::FillPoly(const Point theVertices[], int theNumVertices, const Rect *theClipRect, const Color &theColor, int theDrawMode, int tx, int ty)
@@ -783,7 +1077,7 @@ void GLInterface::FillPoly(const Point theVertices[], int theNumVertices, const 
 	if (theNumVertices<3)
 		return;
 
-	uint32_t aColor = PackColor(theColor);
+	uint32_t aColor = PackColor(theColor, theDrawMode);
 	std::vector<GLVertex> aList(theNumVertices);
 	for (int i=0; i<theNumVertices; i++)
 	{
@@ -792,7 +1086,7 @@ void GLInterface::FillPoly(const Point theVertices[], int theNumVertices, const 
 			v = mTransformStack.back()*v;
 		aList[i] = GLVertex{ v.x, v.y, 0, 0, aColor };
 	}
-	AddPolygonClipped(NULL, theDrawMode, true, aList.data(), theNumVertices, theClipRect);
+	AddPolygonClipped(NULL, true, aList.data(), theNumVertices, theClipRect);
 }
 
 void GLInterface::DrawTrianglesTex(const TriVertex theVertices[][3], int theNumTriangles, const Color &theColor, int theDrawMode, Image *theTexture, float tx, float ty, bool blend)
@@ -801,21 +1095,21 @@ void GLInterface::DrawTrianglesTex(const TriVertex theVertices[][3], int theNumT
 	if (aTexture == NULL)
 		return;
 
-	uint32_t aColor = PackColor(theColor);
+	uint32_t aColor = PackColor(theColor, theDrawMode);
 	const TriVertex* aSrc = theVertices[0];
 	for (int aNumLeft = theNumTriangles * 3; aNumLeft > 0; )
 	{
 		int aCount = min(aNumLeft, MAX_BATCH_VERTICES / 3 * 3);
 		uint16_t* anIndices;
 		int aFirst;
-		GLVertex* aDest = AddPrimitive(aTexture, theDrawMode, blend, aCount, aCount, anIndices, aFirst);
+		GLVertex* aDest = AddPrimitive(aTexture, blend, false, aCount, aCount, anIndices, aFirst);
 		for (int i = 0; i < aCount; i++, aSrc++, aDest++)
 		{
 			aDest->x = aSrc->x + tx;
 			aDest->y = aSrc->y + ty;
-			aDest->u = aSrc->u;
-			aDest->v = aSrc->v;
-			aDest->color = aSrc->color ? aSrc->color : aColor;
+			aDest->u = (aTexture->mX + aSrc->u * aTexture->mWidth) * aTexture->mScaleX;
+			aDest->v = (aTexture->mY + aSrc->v * aTexture->mHeight) * aTexture->mScaleY;
+			aDest->color = aSrc->color ? PackColor(aSrc->color, theDrawMode) : aColor;
 			anIndices[i] = aFirst + i;
 		}
 		aNumLeft -= aCount;

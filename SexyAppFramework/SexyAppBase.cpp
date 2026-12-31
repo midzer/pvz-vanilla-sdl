@@ -28,7 +28,7 @@ using namespace Sexy;
 SexyAppBase* Sexy::gSexyAppBase = NULL;
 
 static const int MAX_BACKLOG = 100;				// milliseconds that are caught up after a slow frame
-static const int LOADING_TIME_PER_FRAME = 25;
+static const int LOADING_TIME_PER_FRAME = 30;
 static const int AUDIO_QUEUE = 40;				// milliseconds, plus what the device takes at once
 static const int AUDIO_QUEUE_WHILE_LOADING = 300;
 

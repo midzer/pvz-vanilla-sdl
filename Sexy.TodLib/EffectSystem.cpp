@@ -390,8 +390,6 @@ void TodTriangleGroup::DrawGroup(Graphics* g)
 {
 	if (mImage && mTriangleCount)
 	{
-		TodSandImageIfNeeded(mImage);
-
 		if (GLImage::Check3D(g->mDestImage))
 		{
 			GLImage* anImage = (GLImage*)g->mDestImage;

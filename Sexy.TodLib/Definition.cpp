@@ -235,7 +235,6 @@ void* ReanimatorDefinitionConstructor(void* thePointer)
         ((ReanimatorDefinition*)thePointer)->mTracks = nullptr;
         ((ReanimatorDefinition*)thePointer)->mTrackCount = 0;
         ((ReanimatorDefinition*)thePointer)->mFPS = 12.0f;
-        ((ReanimatorDefinition*)thePointer)->mReanimAtlas = nullptr;
     }
     return thePointer;
 }
@@ -279,7 +278,6 @@ bool DefinitionLoadImage(Image** theImage, const SexyString& theName)
             {
                 TodHesitationTrace("Load Image '%s'", theName.c_str());
                 TodAddImageToMap(&aImageRef, theName);
-                TodMarkImageForSanding((Image*)aImageRef);
                 *theImage = (Image*)aImageRef;
                 return true;
             }

@@ -33,19 +33,21 @@ static const NameMap& GetDirListing(const std::string& theDir)
 	return aListing;
 }
 
-std::string ResolvePath(const std::string& thePath)
+// Finds the real name of a file. The game asks for many files that don't exist, and asking the system each time is slow in the browser.
+// Absolute paths (the settings and saves) can change and are used as they are.
+static bool FindPath(const std::string& thePath, std::string& theResult)
 {
-	std::string aPath = thePath;
-	std::replace(aPath.begin(), aPath.end(), '\\', '/');
-	if (aPath.empty() || access(aPath.c_str(), F_OK) == 0)
-		return aPath;
+	theResult = thePath;
+	std::replace(theResult.begin(), theResult.end(), '\\', '/');
+	if (theResult.empty() || theResult[0] == '/')
+		return true;
 
-	std::string aResult = aPath[0] == '/' ? "/" : "";
-	size_t aPos = aResult.length();
-	while (aPos < aPath.length())
+	std::string aResult;
+	size_t aPos = 0;
+	while (aPos < theResult.length())
 	{
-		size_t anEnd = std::min(aPath.find('/', aPos), aPath.length());
-		std::string aName = aPath.substr(aPos, anEnd - aPos);
+		size_t anEnd = std::min(theResult.find('/', aPos), theResult.length());
+		std::string aName = theResult.substr(aPos, anEnd - aPos);
 		if (!aName.empty())
 		{
 			if (aName != "." && aName != "..")
@@ -53,19 +55,30 @@ std::string ResolvePath(const std::string& thePath)
 				const NameMap& aListing = GetDirListing(aResult);
 				auto anItr = aListing.find(ToLower(aName));
 				if (anItr == aListing.end())
-					return aPath;
+					return false;
 				aName = anItr->second;
 			}
 			aResult += aName;
+			if (anEnd < theResult.length())
+				aResult += '/';
 		}
-		if (anEnd < aPath.length())
-			aResult += '/';
 		aPos = anEnd + 1;
 	}
+	theResult = aResult;
+	return true;
+}
+
+std::string ResolvePath(const std::string& thePath)
+{
+	std::string aResult;
+	FindPath(thePath, aResult);
 	return aResult;
 }
 
 FILE* p_fopen(const char* theFileName, const char* theAccess)
 {
-	return fopen(ResolvePath(theFileName).c_str(), theAccess);
+	std::string aPath;
+	if (!FindPath(theFileName, aPath) && theAccess[0] == 'r')
+		return nullptr;
+	return fopen(aPath.c_str(), theAccess);
 }

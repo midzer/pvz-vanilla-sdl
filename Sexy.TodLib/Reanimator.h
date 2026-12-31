@@ -8,7 +8,6 @@ using namespace std;
 using namespace Sexy;
 
 class Reanimation;
-class ReanimAtlas;
 class AttacherInfo;
 class AttachEffect;
 class TodTriangleGroup;
@@ -58,10 +57,9 @@ public:
     ReanimatorTrack*                mTracks;
     int                             mTrackCount;
     float                           mFPS;
-    ReanimAtlas*                    mReanimAtlas;
 
 public:
-    ReanimatorDefinition() : mTracks(nullptr), mTrackCount(0), mFPS(12.0f), mReanimAtlas(nullptr) { }
+    ReanimatorDefinition() : mTracks(nullptr), mTrackCount(0), mFPS(12.0f) { }
 };
 extern int gReanimatorDefCount;                     //[0x6A9EE4]
 extern ReanimatorDefinition* gReanimatorDefArray;   //[0x6A9EE8]
@@ -249,7 +247,6 @@ public:
     Reanimation*                    FindSubReanim(ReanimationType theReanimType);
 };
 
-void                                ReanimationCreateAtlas(ReanimatorDefinition* theDefinition, ReanimationType theReanimationType);
 void                                ReanimationPreload(ReanimationType theReanimationType);
 void                                BlendTransform(ReanimatorTransform* theResult, const ReanimatorTransform& theTransform1, const ReanimatorTransform& theTransform2, float theBlendFactor);
 

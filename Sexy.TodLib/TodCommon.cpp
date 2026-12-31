@@ -650,28 +650,11 @@ void SexyMatrix3ExtractScale(const SexyMatrix3& m, float& theScaleX, float& theS
 	}
 }
 
-void TodMarkImageForSanding(Image* theImage)
-{
-	((MemoryImage*)theImage)->mRenderFlags |= RENDERIMAGEFLAG_SANDING;
-}
-
-void TodSandImageIfNeeded(Image* theImage)
-{
-	MemoryImage* aImage = (MemoryImage*)theImage;
-	if (aImage->mRenderFlags & RENDERIMAGEFLAG_SANDING)
-	{
-		FixPixelsOnAlphaEdgeForBlending(theImage);
-		aImage->mRenderFlags &= ~RENDERIMAGEFLAG_SANDING;
-	}
-}
-
 //0x512650
 void TodBltMatrix(Graphics* g, Image* theImage, const SexyMatrix3& theTransform, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect)
 {
 	float aOffsetX = -0.5f;
 	float aOffsetY = -0.5f;
-
-	TodSandImageIfNeeded(theImage);
 
 	if (theClipRect.mX != 0 || theClipRect.mY != 0 || theClipRect.mWidth != BOARD_WIDTH || theClipRect.mHeight != BOARD_HEIGHT)
 	{
@@ -809,85 +792,6 @@ void TodDrawImageCenterScaledF(Graphics* g, Image* theImage, float thePosX, floa
 
 	const Color& aColor = g->mColorizeImages ? g->mColor : Color::White;
 	TodBltMatrix(g, theImage, aTransform, g->mClipRect, aColor, g->mDrawMode, aSrcRect);
-}
-
-//0x512AC0
-uint32_t AverageNearByPixels(MemoryImage* theImage, uint32_t* thePixel, int x, int y)
-{
-	int aRed = 0;
-	int aGreen = 0;
-	int aBlue = 0;
-	int aBitsCount = 0;
-
-	for (int i = -1; i <= 1; i++)  // 依次循环上方、当前、下方的一行
-	{
-		if (i == 0)  // 排除当前行
-		{
-			continue;
-		}
-
-		for (int j = -1; j <= 1; j++)  // 依次循环左方、当前、右方的一列
-		{
-			if ((x != 0 || j != -1) && (x != theImage->mWidth - 1 || j != 1) && (y != 0 || i != -1) && (y != theImage->mHeight - 1 || i != 1))
-			{
-				uint32_t aPixel = *(thePixel + i * theImage->mWidth + j);
-				if (aPixel & 0xFF000000UL)  // 如果不是透明像素
-				{
-					aRed += (aPixel >> 16) & 0x000000FFUL;
-					aGreen += (aPixel >> 8) & 0x000000FFUL;
-					aBlue += aPixel & 0x000000FFUL;
-					aBitsCount++;
-				}
-			}
-		}
-	}
-
-	if (aBitsCount == 0)
-		return 0;
-
-	aRed /= aBitsCount;
-	aRed = min(aRed, 255);
-	aGreen /= aBitsCount;
-	aGreen = min(aGreen, 255);
-	aBlue /= aBitsCount;
-	aBlue = min(aBlue, 255);
-	return (aRed << 16) | (aGreen << 8) | (aBlue);
-}
-
-//0x512C60
-void FixPixelsOnAlphaEdgeForBlending(Image* theImage)
-{
-	MemoryImage* aImage = (MemoryImage*)theImage;
-	if (aImage->mBits == nullptr)
-		return;
-
-	aImage->CommitBits();  // 分析 mHasTrans 和 mHasAlpha
-	if (!aImage->mHasTrans)
-		return;
-
-	PerfTimer aTimer;
-	aTimer.Start();
-
-	uint32_t* aBitsPtr = aImage->mBits;
-	for (int y = 0; y < theImage->mHeight; y++)
-	{
-		for (int x = 0; x < theImage->mWidth; x++)
-		{
-			if ((*aBitsPtr & 0xFF000000UL) == 0)  // 如果像素的不透明度为 0
-			{
-				*aBitsPtr = AverageNearByPixels(aImage, aBitsPtr, x, y);  // 计算该点周围非透明像素的平均颜色
-			}
-
-			aBitsPtr++;
-		}
-	}
-	aImage->mBitsChangedCount++;
-
-	int aDuration = max(aTimer.GetDuration(), 0);
-	if (aDuration > 20)
-	{
-		TodTraceAndLog("LOADING:Long sanding '%s' %d ms on %s", theImage->mFilePath.c_str(), aDuration, gGetCurrentLevelName().c_str());
-	}
 }
 
 void SexyMatrix3Transpose(const SexyMatrix3& m, SexyMatrix3 &r)
@@ -1118,17 +1022,6 @@ bool TodResourceManager::TodLoadNextResource()
 		if (!LoadNextResource())
 			break;
 
-		if (aRes->mType == ResType::ResType_Image)
-		{
-			ImageRes* anImageRes = (ImageRes*)aRes;
-			Image* aImage = (Image*)anImageRes->mImage;
-			if (aImage != nullptr)
-			{
-				TodMarkImageForSanding(aImage);
-			}
-		}
-
-		SDL_GetTicks();
 		TodHesitationTrace("Loading: '%s'", aRes->mPath.c_str());
 		TodHesitationTrace("resource '%s'", aRes->mPath.c_str());
 		return true;

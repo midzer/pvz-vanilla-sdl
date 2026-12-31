@@ -14,6 +14,7 @@ namespace Sexy
 class GLImage;
 class SexyAppBase;
 struct TextureData;
+struct TexturePage;
 
 struct GLVertex
 {
@@ -43,12 +44,12 @@ public:
 protected:
 	struct DrawState
 	{
-		TextureData*			mTexture;
-		bool					mAdditive;
+		TexturePage*			mPage;
 		bool					mLinear;
 		bool					mWrap;
+		bool					mOpaque;
 
-		bool operator==(const DrawState& s) const { return mTexture == s.mTexture && mAdditive == s.mAdditive && mLinear == s.mLinear && mWrap == s.mWrap; }
+		bool operator==(const DrawState& s) const { return mPage == s.mPage && mLinear == s.mLinear && mWrap == s.mWrap && mOpaque == s.mOpaque; }
 	};
 
 	struct DrawCall
@@ -62,6 +63,7 @@ protected:
 	std::vector<GLVertex>	mVertices;
 	std::vector<uint16_t>	mIndices;
 	std::vector<DrawCall>	mDrawCalls;
+	std::vector<TexturePage*> mPages;		// shared by the small images
 	int						mBatchSerial;	// number of the batch being collected
 	bool					mWrap;
 	TextureData*			mWhiteTexture;
@@ -83,10 +85,13 @@ protected:
 protected:
 	void					BeginFrame();
 	void					UpdateLayout();
-	GLVertex*				AddPrimitive(TextureData* theTexture, int theDrawMode, bool linearFilter, int theNumVertices, int theNumIndices, uint16_t*& theIndices, int& theFirstVertex);
-	void					AddPolygon(TextureData* theTexture, int theDrawMode, bool linearFilter, const GLVertex* theVertices, int theNumVertices);
-	void					AddPolygonClipped(TextureData* theTexture, int theDrawMode, bool linearFilter, const GLVertex* theVertices, int theNumVertices, const Rect* theClipRect);
+	GLVertex*				AddPrimitive(TextureData* theTexture, bool linearFilter, bool isOpaque, int theNumVertices, int theNumIndices, uint16_t*& theIndices, int& theFirstVertex);
+	void					AddPolygon(TextureData* theTexture, bool linearFilter, const GLVertex* theVertices, int theNumVertices, bool isOpaque = false);
+	void					AddPolygonClipped(TextureData* theTexture, bool linearFilter, const GLVertex* theVertices, int theNumVertices, const Rect* theClipRect, bool isOpaque = false);
+	void					AddImage(TextureData* theTexture, const Rect& theSrcRect, const SexyMatrix3& theMatrix, const Color& theColor, int theDrawMode, bool linearFilter, const Rect* theClipRect);
 	TextureData*			GetTexture(Image* theImage);
+	void					PlaceTexture(TextureData* theData, int theWidth, int theHeight);
+	void					DeleteTexture(TextureData* theData);
 
 public:
 	GLInterface(SexyAppBase* theApp);

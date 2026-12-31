@@ -14,7 +14,6 @@ namespace Sexy
 using namespace std;
 using namespace Sexy;
 
-#define RENDERIMAGEFLAG_SANDING 0x1000
 #define DEG_TO_RAD(deg) ((deg) * 0.017453292f)
 #define RAD_TO_DEG(rad) ((rad) * 57.29578f)
 
@@ -106,10 +105,6 @@ void					TodDrawImageCelScaled(Graphics* g, Image* theImageStrip, int thePosX, i
 void					TodDrawImageCelScaledF(Graphics* g, Image* theImageStrip, float thePosX, float thePosY, int theCelCol, int theCelRow, float theScaleX, float theScaleY);
 void					TodDrawImageCelCenterScaledF(Graphics* g, Image* theImageStrip, float thePosX, float thePosY, int theCelCol, float theScaleX, float theScaleY);
 void					TodBltMatrix(Graphics* g, Image* theImage, const SexyMatrix3& theTransform, const Rect& theClipRect, const Color& theColor, int theDrawMode, const Rect& theSrcRect);
-void					TodMarkImageForSanding(Image* theImage);
-void					TodSandImageIfNeeded(Image* theImage);
-void					FixPixelsOnAlphaEdgeForBlending(Image* theImage);
-uint32_t			AverageNearByPixels(MemoryImage* theImage, uint32_t* thePixel, int x, int y);
 void					Tod_SWTri_AddAllDrawTriFuncs();
 
 SexyString				TodReplaceString(const SexyString& theText, const SexyChar* theStringToFind, const SexyString& theStringToSubstitute);

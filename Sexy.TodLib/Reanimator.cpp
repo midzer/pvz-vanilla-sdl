@@ -4,9 +4,9 @@
 #include "Reanimator.h"
 #include "../LawnApp.h"
 #include "Attachment.h"
-#include "ReanimAtlas.h"
 #include "EffectSystem.h"
 #include "../GameConstants.h"
+#include "../SexyAppFramework/GLInterface.h"
 #include "../SexyAppFramework/Font.h"
 #include "../SexyAppFramework/PerfTimer.h"
 #include "../SexyAppFramework/MemoryImage.h"
@@ -239,14 +239,6 @@ bool ReanimationLoadDefinition(const SexyString& theFileName, ReanimatorDefiniti
 //0x4717D0
 void ReanimationFreeDefinition(ReanimatorDefinition* theDefinition)
 {
-	// 释放 Atlas
-	if (theDefinition->mReanimAtlas != nullptr)
-	{
-		theDefinition->mReanimAtlas->ReanimAtlasDispose();
-		delete theDefinition->mReanimAtlas;
-		theDefinition->mReanimAtlas = nullptr;
-	}
-
 	// 恢复定义数据
 	for (int aTrackIndex = 0; aTrackIndex < theDefinition->mTrackCount; aTrackIndex++)
 	{
@@ -338,35 +330,25 @@ void Reanimation::ReanimationInitializeType(float theX, float theY, ReanimationT
 	ReanimationInitialize(theX, theY, &gReanimatorDefArray[(int)theReanimType]);
 }
 
-//0x471A90
-void ReanimationCreateAtlas(ReanimatorDefinition* theDefinition, ReanimationType theReanimationType)
-{
-	ReanimationParams& aParam = gReanimationParamArray[(int)theReanimationType];
-	if (theDefinition->mReanimAtlas != nullptr || TestBit(aParam.mReanimParamFlags, ReanimFlags::REANIM_NO_ATLAS))
-		return;  // 当动画已存在 Atlas 或无需 Atlas 时，直接退出
-
-	PerfTimer aTimer;
-	aTimer.Start();
-	TodHesitationTrace("preatlas");
-	ReanimAtlas* aAtlas = new ReanimAtlas();
-	theDefinition->mReanimAtlas = aAtlas;  // 赋值动画 Atlas 指针
-	aAtlas->ReanimAtlasCreate(theDefinition);
-
-	TodHesitationTrace("atlas '%s'", aParam.mReanimFileName);
-	int aDuration = max(aTimer.GetDuration(), 0);
-	if (aDuration > 20 && theReanimationType != ReanimationType::REANIM_NONE)  //（仅内测版）创建时间过长的报告
-		TodTraceAndLog("LOADING:Long atlas '%s' %d ms on %s", aParam.mReanimFileName, aDuration, gGetCurrentLevelName().c_str());
-}
-
+// Uploads the images, so that this doesn't interrupt the level
 void ReanimationPreload(ReanimationType theReanimationType)
 {
 	TOD_ASSERT(theReanimationType >= 0 && theReanimationType < gReanimatorDefCount);
 
 	ReanimatorDefinition* aReanimDef = &gReanimatorDefArray[(int)theReanimationType];
-	ReanimationCreateAtlas(aReanimDef, theReanimationType);
-	if (aReanimDef->mReanimAtlas)
+	for (int aTrackIndex = 0; aTrackIndex < aReanimDef->mTrackCount; aTrackIndex++)
 	{
-		TodSandImageIfNeeded(aReanimDef->mReanimAtlas->mMemoryImage);
+		ReanimatorTrack* aTrack = &aReanimDef->mTracks[aTrackIndex];
+		Image* aLastImage = nullptr;
+		for (int aKeyIndex = 0; aKeyIndex < aTrack->mTransformCount; aKeyIndex++)
+		{
+			Image* aImage = aTrack->mTransforms[aKeyIndex].mImage;
+			if (aImage != nullptr && aImage != aLastImage)
+			{
+				gSexyAppBase->mGLInterface->CreateImageTexture((MemoryImage*)aImage);
+				aLastImage = aImage;
+			}
+		}
 	}
 }
 
@@ -374,7 +356,6 @@ void ReanimationPreload(ReanimationType theReanimationType)
 void Reanimation::ReanimationInitialize(float theX, float theY, ReanimatorDefinition* theDefinition)
 {
 	TOD_ASSERT(mTrackInstances == nullptr);
-	ReanimationCreateAtlas(theDefinition, mReanimationType);
 	mDead = false;
 	SetPosition(theX, theY);
 	mDefinition = theDefinition;
@@ -641,19 +622,6 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, int theRenderGroup, 
 	}
 
 	Image* aImage = aTransform.mImage;
-	ReanimAtlasImage* aAtlasImage = nullptr;
-	if (mDefinition->mReanimAtlas != nullptr && aImage != nullptr)  // 如果 atlas 存在且当前变换存在图像（aTransform.mImage 实际为整数型的图集编号）
-	{
-		aAtlasImage = mDefinition->mReanimAtlas->GetEncodedReanimAtlas(aImage);  // 取得相应的图集数据
-		if (aAtlasImage != nullptr)  // 如果是合法的图集编号，成功取得对应指针
-		{
-			aImage = aAtlasImage->mOriginalImage;  // 将真正的 Sexy::Image* 类型的贴图赋值给 aImage
-		}
-		if (aTrackInstance->mImageOverride != nullptr)  // 如果目标轨道存在覆写贴图
-		{
-			aAtlasImage = nullptr;  // 不使用图集
-		}
-	}
 	SexyMatrix3 aMatrix;
 	bool aFullScreen = false;
 	if (aImage != nullptr)  // 如果存在贴图。此处若上一步中图集编号非法，则可能导致崩溃
@@ -676,35 +644,13 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, int theRenderGroup, 
 		aFullScreen = true;  // 标记全屏轨道，后续会填充一个屏幕大小的矩形
 	}
 
-	if (mDefinition->mReanimAtlas != nullptr && aAtlasImage == nullptr)  // 有 atlas 但不用的情况
-		theTriangleGroup->DrawGroup(g);  // 先把原有的三角组绘制了
-
 	SexyMatrix3 aTransformMatrix;
 	MatrixFromTransform(aTransform, aTransformMatrix);
 	SexyMatrix3Multiply(aMatrix, aTransformMatrix, aMatrix);  // 以动画变换矩阵作用 aMatrix
 	SexyMatrix3Multiply(aMatrix, mOverlayMatrix, aMatrix);  // 以动画覆写矩阵作用 aMatrix
 	SexyMatrix3Translation(aMatrix, aTrackInstance->mShakeX + g->mTransX - 0.5f, aTrackInstance->mShakeY + g->mTransY - 0.5f);  // 轨道震动及 g 的影响
 
-	if (aAtlasImage != nullptr)  // 如果存在图集（动画定义存在 atlas，轨道变换存在图像，轨道不存在覆写贴图）
-	{
-		Rect aSrcRect(aAtlasImage->mX, aAtlasImage->mY, aAtlasImage->mWidth, aAtlasImage->mHeight);
-		aImage = mDefinition->mReanimAtlas->mMemoryImage;
-		if (mFilterEffect != FilterEffect::FILTER_EFFECT_NONE)  // 如果动画存在滤镜
-		{
-			aImage = FilterEffectGetImage(aImage, mFilterEffect);  // 取得滤镜后的贴图
-		}
-		theTriangleGroup->AddTriangle(g, aImage, aMatrix, aClipRect, aColor, g->mDrawMode, aSrcRect);  // 向三角组中添加三角形
-		if (mEnableExtraAdditiveDraw && !aTrackInstance->mIgnoreExtraAdditiveColor)  // 如果动画存在额外叠加颜色且轨道不能无视之
-		{
-			theTriangleGroup->AddTriangle(g, aImage, aMatrix, aClipRect, aExtraAdditiveColor, Graphics::DRAWMODE_ADDITIVE, aSrcRect);
-		}
-		if (mEnableExtraOverlayDraw)
-		{
-			theTriangleGroup->AddTriangle(
-				g, FilterEffectGetImage(aImage, FilterEffect::FILTER_EFFECT_WHITE), aMatrix, aClipRect, aExtraOverlayColor, Graphics::DRAWMODE_NORMAL, aSrcRect);
-		}
-	}
-	else if (aImage != nullptr)  // 如果不存在 atlas 但轨道变换存在图像
+	if (aImage != nullptr)  // 如果不存在 atlas 但轨道变换存在图像
 	{
 		if (aTrackInstance->mImageOverride != nullptr)  // 如果轨道存在覆写贴图
 		{
@@ -722,7 +668,7 @@ bool Reanimation::DrawTrack(Graphics* g, int theTrackIndex, int theRenderGroup, 
 		int aCelWidth = aImage->GetCelWidth();
 		Rect aSrcRect(aImageFrame * aCelWidth, 0, aCelWidth, aImage->GetCelHeight());
 		ReanimBltMatrix(g, aImage, aMatrix, aClipRect, aColor, g->mDrawMode, aSrcRect);  // 带矩阵绘制轨道图像
-		if (mEnableExtraAdditiveDraw)
+		if (mEnableExtraAdditiveDraw && (!aTrackInstance->mIgnoreExtraAdditiveColor || aTrackInstance->mImageOverride != nullptr))
 		{
 			ReanimBltMatrix(g, aImage, aMatrix, aClipRect, aExtraAdditiveColor, Graphics::DRAWMODE_ADDITIVE, aSrcRect);
 		}
@@ -761,12 +707,7 @@ Image* Reanimation::GetCurrentTrackImage(const char* theTrackName)
 	GetCurrentTransform(aTrackIndex, &aTransform);
 
 	Image* aImage = aTransform.mImage;
-	if (mDefinition->mReanimAtlas != nullptr && aImage != nullptr)  // 如果存在图集且存在图像（否则返回的 aImage 为 nullptr）
-	{
-		ReanimAtlasImage* aAtlasImage = mDefinition->mReanimAtlas->GetEncodedReanimAtlas(aImage);  // 取得相应的图集数据
-		if (aAtlasImage != nullptr)
-			aImage = aAtlasImage->mOriginalImage;  // 返回图集对应的原贴图
-	}
+
 	return aImage;
 }
 
@@ -778,12 +719,7 @@ void Reanimation::GetTrackMatrix(int theTrackIndex, SexyTransform2D& theMatrix)
 	GetCurrentTransform(theTrackIndex, &aTransform);
 	int aImageFrame = FloatRoundToInt(aTransform.mFrame);
 	Image* aImage = aTransform.mImage;
-	if (mDefinition->mReanimAtlas != nullptr && aImage != nullptr)  // 如果存在图集且存在图像（否则返回的 aImage 为 nullptr）
-	{
-		ReanimAtlasImage* aAtlasImage = mDefinition->mReanimAtlas->GetEncodedReanimAtlas(aImage);  // 取得相应的图集数据
-		if (aAtlasImage != nullptr)
-			aImage = aAtlasImage->mOriginalImage;  // 返回图集对应的原贴图
-	}
+
 
 	theMatrix.LoadIdentity();
 	if (aImage != nullptr && aImageFrame >= 0)
@@ -1095,9 +1031,9 @@ void ReanimatorEnsureDefinitionLoaded(ReanimationType theReanimType, bool theIsP
 	else  // < 以下部分仅内测版执行 >
 	{
 		if (gAppHasUsedCheatKeys())
-			TodTraceAndLog("Cheater failed to preload '%s' on %s", aReanimParams->mReanimFileName, gGetCurrentLevelName());
+			TodTraceAndLog("Cheater failed to preload '%s' on %s", aReanimParams->mReanimFileName, gGetCurrentLevelName().c_str());
 		else
-			TodTraceAndLog("Non-cheater failed to preload '%s' on %s", aReanimParams->mReanimFileName, gGetCurrentLevelName());
+			TodTraceAndLog("Non-cheater failed to preload '%s' on %s", aReanimParams->mReanimFileName, gGetCurrentLevelName().c_str());
 	}  // < 以上部分仅内测版执行 >
 
 	PerfTimer aTimer;
